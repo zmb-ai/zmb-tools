@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.22';
+const VERSION = '1.0.24';
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
 const GLOBAL_DAILY = 3500;
@@ -1005,6 +1005,19 @@ const AZKAR = {"am":[{"ar":"أَعُوذُ بِاللَّهِ مِنَ الشّ�
 const SET_LABEL = {
   ar: { am: 'أذكار الصباح', pm: 'أذكار المساء', sleep: 'أذكار النوم', wake: 'أذكار الاستيقاظ', after: 'أذكار بعد الصلاة' },
   en: { am: 'Morning adhkar', pm: 'Evening adhkar', sleep: 'Before sleep', wake: 'When you wake', after: 'After prayer' },
+  es: { am: 'Adhkar de la mañana', pm: 'Adhkar de la tarde', sleep: 'Antes de dormir', wake: 'Al despertar', after: 'Después de la oración' },
+  fr: { am: 'Adhkar du matin', pm: 'Adhkar du soir', sleep: 'Avant de dormir', wake: 'Au réveil', after: 'Après la prière' },
+  hi: { am: 'सुबह के अज़्कार', pm: 'शाम के अज़्कार', sleep: 'सोने से पहले', wake: 'उठने पर', after: 'नमाज़ के बाद' },
+  zh: { am: '晨间赞念', pm: '晚间赞念', sleep: '睡前赞念', wake: '醒来时', after: '礼拜后赞念' },
+};
+
+const AZ_NAV = {
+  ar: { back: '◀️ السابق', next: 'التالي ▶️', sets: '🏠 الأذكار', rep: (n) => `\n\n(تُقال ${n} مرات)` },
+  en: { back: '◀️ Back', next: 'Next ▶️', sets: '🏠 Sets', rep: (n) => `\n\n(repeat ${n}x)` },
+  es: { back: '◀️ Atrás', next: 'Siguiente ▶️', sets: '🏠 Conjuntos', rep: (n) => `\n\n(repetir ${n} veces)` },
+  fr: { back: '◀️ Précédent', next: 'Suivant ▶️', sets: '🏠 Ensembles', rep: (n) => `\n\n(à répéter ${n} fois)` },
+  hi: { back: '◀️ पिछला', next: 'अगला ▶️', sets: '🏠 समूह', rep: (n) => `\n\n(${n} बार दोहराएँ)` },
+  zh: { back: '◀️ 上一个', next: '下一个 ▶️', sets: '🏠 分类', rep: (n) => `\n\n(重复 ${n} 次)` },
 };
 
 function azkarView(lang, set, idx) {
@@ -1012,20 +1025,23 @@ function azkarView(lang, set, idx) {
   const i = Math.max(0, Math.min(idx, items.length - 1));
   const item = items[i];
   const body = (lang === 'en' ? (item.en || item.ar) : item.ar);
-  const count = item.count > 1 ? (lang === 'en' ? `\n\n(repeat ${item.count}x)` : `\n\n(تُقال ${item.count} مرات)`) : '';
-  const head = `${SET_LABEL[lang][set] || SET_LABEL[lang].am}  ${i + 1}/${items.length}`;
+  const N = AZ_NAV[lang] || AZ_NAV.en;
+  const count = item.count > 1 ? N.rep(item.count) : '';
+  const head = `${(SET_LABEL[lang] || SET_LABEL.en)[set] || (SET_LABEL[lang] || SET_LABEL.en).am}  ${i + 1}/${items.length}`;
   const text = `${head}\n\n${body}${count}`.slice(0, 4000);
   const nav = [];
-  if (i > 0) nav.push({ text: lang === 'en' ? '◀️ Back' : '◀️ السابق', callback_data: `az:${set}:${i - 1}` });
-  if (i < items.length - 1) nav.push({ text: lang === 'en' ? 'Next ▶️' : 'التالي ▶️', callback_data: `az:${set}:${i + 1}` });
-  const kb = { inline_keyboard: [nav, [{ text: lang === 'en' ? '🏠 Sets' : '🏠 الأذكار', callback_data: 'az:menu' }]] };
+  if (i > 0) nav.push({ text: N.back, callback_data: `az:${set}:${i - 1}` });
+  if (i < items.length - 1) nav.push({ text: N.next, callback_data: `az:${set}:${i + 1}` });
+  const kb = { inline_keyboard: [nav, [{ text: N.sets, callback_data: 'az:menu' }]] };
   return { text, kb };
 }
 
+const AZ_MENU_TITLE = { ar: 'اختار الأذكار:', en: 'Pick a set:', es: 'Elige un conjunto:', fr: 'Choisis un ensemble :', hi: 'एक समूह चुनें:', zh: '选择一个分类：' };
+
 function azkarMenu(lang) {
   const sets = ['am', 'pm', 'sleep', 'wake', 'after'];
-  const kb = sets.map(s => [{ text: SET_LABEL[lang][s], callback_data: `az:${s}:0` }]);
-  return { text: lang === 'en' ? 'Pick a set:' : 'اختار الأذكار:', kb: { inline_keyboard: kb } };
+  const kb = sets.map(s => [{ text: (SET_LABEL[lang] || SET_LABEL.en)[s] || SET_LABEL.en[s], callback_data: `az:${s}:0` }]);
+  return { text: AZ_MENU_TITLE[lang] || AZ_MENU_TITLE.en, kb: { inline_keyboard: kb } };
 }
 
 async function azkarOnText(env, chatId, lang, text) {
