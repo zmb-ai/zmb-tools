@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.24';
+const VERSION = '1.0.25';
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
 const GLOBAL_DAILY = 3500;
@@ -109,6 +109,10 @@ const L = {
     ctHead: (who, body) => 'رسالة جديدة\nمن: ' + who + '\n\n' + body,
     ctThanks: 'وصلت رسالتك. بنبعت لصاحب البوت رسالتك ومعاها اسمك ويوزرك على تيليجرام.',
     failed: 'مقدرتش أحمّل الفيديو ده. ممكن يكون خاص أو محذوف أو المنصة رفضت الطلب. جرّب لينك تاني.',
+    xNoVideo: 'البوست ده مفيش فيه فيديو ولا صورة. ابعت لينك البوست اللي فيه الفيديو نفسه.',
+    xGone: 'البوست ده مش موجود — غالباً اتحذف.',
+    xPrivate: 'الحساب ده خاص، فمش هقدر أجيب الفيديو.',
+    xNotTweet: 'ده مش لينك بوست. ابعت لينك التغريدة نفسها اللي فيها الفيديو.',
     tooBig: (mb) => `الفيديو حجمه ${mb} ميجا، وأكبر حجم أقدر أبعته هنا ٤٩ ميجا. ده اللينك المباشر تحمّله بنفسك:`,
     quotaUser: (n) => `خلصت الـ ${n} لينك بتوع النهاردة. رجّعلي بكرة وأنا تحت أمرك 🙏`,
     quotaGlobal: 'الضغط عالي جداً دلوقتي. جرّب تاني بعد شوية.',
@@ -183,6 +187,10 @@ const L = {
     ctHead: (who, body) => 'New message\nFrom: ' + who + '\n\n' + body,
     ctThanks: 'Sent. Your message, your Telegram name and your username went to the bot owner.',
     failed: "Couldn't fetch that one. It may be private, deleted, or the platform refused the request. Try another link.",
+    xNoVideo: "That post has no video or image. Send the link to the post that actually has the video.",
+    xGone: "That post doesn't exist — it was probably deleted.",
+    xPrivate: "That account is private, so I can't fetch the video.",
+    xNotTweet: "That isn't a post link. Send the link to the tweet itself.",
     tooBig: (mb) => `That file is ${mb} MB and I can only send up to 49 MB here. Here is the direct link:`,
     quotaUser: (n) => `You've used your ${n} links for today. Come back tomorrow 🙏`,
     quotaGlobal: 'Heavy load right now. Try again in a bit.',
@@ -264,6 +272,10 @@ De: ${who}
 ${body}`,
     ctThanks: "Enviado. Tu mensaje, tu nombre y tu usuario de Telegram llegaron al dueño del bot.",
     failed: "No pude bajar ese archivo. Puede ser privado, borrado o la plataforma rechazó la petición. Prueba otro enlace.",
+    xNoVideo: 'Ese post no tiene vídeo ni imagen. Manda el enlace del post que sí tiene el vídeo.',
+    xGone: 'Ese post no existe — probablemente fue borrado.',
+    xPrivate: 'Esa cuenta es privada, no puedo bajar el vídeo.',
+    xNotTweet: 'Eso no es un enlace a un post. Manda el enlace del tuit.',
     tooBig: (mb) => `El archivo pesa ${mb} MB y aquí solo puedo enviar hasta 49 MB. Este es el enlace directo:`,
     quotaUser: (n) => `Ya usaste tus ${n} enlaces de hoy. Vuelve mañana 🙏`,
     quotaGlobal: "Hay mucha carga ahora. Inténtalo en un rato.",
@@ -352,6 +364,10 @@ De : ${who}
 ${body}`,
     ctThanks: "Envoyé. Ton message, ton nom et ton identifiant Telegram sont arrivés au propriétaire du bot.",
     failed: "Je n'ai pas pu récupérer ce fichier. Il est peut-être privé, supprimé, ou la plateforme a refusé. Essaie un autre lien.",
+    xNoVideo: "Ce post n'a ni vidéo ni image. Envoie le lien du post qui contient la vidéo.",
+    xGone: "Ce post n'existe pas — il a probablement été supprimé.",
+    xPrivate: 'Ce compte est privé, je ne peux pas récupérer la vidéo.',
+    xNotTweet: "Ce n'est pas un lien de post. Envoie le lien du tweet.",
     tooBig: (mb) => `Ce fichier fait ${mb} Mo et je ne peux envoyer que 49 Mo ici. Voici le lien direct :`,
     quotaUser: (n) => `Tu as utilisé tes ${n} liens du jour. Reviens demain 🙏`,
     quotaGlobal: "Trop de charge en ce moment. Réessaie dans un moment.",
@@ -440,6 +456,10 @@ Aujourd'hui : ${n}`,
 ${body}`,
     ctThanks: "भेज दिया। आपका संदेश, नाम और Telegram यूज़रनेम बॉट के मालिक तक पहुँच गया।",
     failed: "यह फ़ाइल नहीं ला सका। हो सकता है यह प्राइवेट हो, हटा दी गई हो, या प्लेटफ़ॉर्म ने मना कर दिया हो। दूसरा लिंक आज़माइए।",
+    xNoVideo: 'इस पोस्ट में कोई वीडियो या तस्वीर नहीं है। उस पोस्ट का लिंक भेजिए जिसमें वीडियो है।',
+    xGone: 'यह पोस्ट मौजूद नहीं है — शायद हटा दी गई है।',
+    xPrivate: 'यह अकाउंट प्राइवेट है, वीडियो नहीं ला सकता।',
+    xNotTweet: 'यह पोस्ट का लिंक नहीं है। ट्वीट का सीधा लिंक भेजिए।',
     tooBig: (mb) => `यह फ़ाइल ${mb} MB की है और मैं यहाँ 49 MB तक ही भेज सकता हूँ। यह सीधा लिंक है:`,
     quotaUser: (n) => `आज के ${n} लिंक पूरे हो गए। कल फिर आइए 🙏`,
     quotaGlobal: "अभी बहुत लोड है। थोड़ी देर बाद कोशिश कीजिए।",
@@ -528,6 +548,10 @@ ${body}`,
 ${body}`,
     ctThanks: "已发送。你的消息、名字和 Telegram 用户名已经送到机器人主人那里。",
     failed: "这个文件没取到。可能是私密的、已删除的，或者平台拒绝了请求。换一个链接试试。",
+    xNoVideo: '这个帖子没有视频也没有图片。请发那个带视频的帖子链接。',
+    xGone: '这个帖子不存在，可能已被删除。',
+    xPrivate: '这个账号是私密的，我拿不到视频。',
+    xNotTweet: '这不是帖子链接。请发推文本身的链接。',
     tooBig: (mb) => `这个文件有 ${mb} MB，这里最多只能发 49 MB。这是直链：`,
     quotaUser: (n) => `今天的 ${n} 个链接已经用完了。明天再来 🙏`,
     quotaGlobal: "现在负载很高，请稍后再试。",
@@ -840,21 +864,43 @@ async function resolveTikTok(rawUrl) {
 
 async function resolveX(url) {
   const m = url.match(/status(?:es)?\/(\d+)/);
-  if (!m) throw new Error('x_no_id');
+  if (!m) throw new Error('x_not_a_tweet');
   const id = m[1];
-  const raw = await getText(`https://cdn.syndication.twimg.com/tweet-result?id=${id}&lang=en&token=a`);
+  let r;
+  try {
+    r = await fetch(`https://cdn.syndication.twimg.com/tweet-result?id=${id}&lang=en&token=a`, {
+      headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9' },
+      redirect: 'follow',
+    });
+  } catch (e) { throw new Error('x_network'); }
+  if (r.status === 404) throw new Error('x_deleted');
+  if (r.status === 401 || r.status === 403) throw new Error('x_protected');
+  if (!r.ok) throw new Error('x_http_' + r.status);
+  const raw = await r.text();
   let data;
   try { data = JSON.parse(raw); } catch (e) { throw new Error('x_bad_json'); }
+  if (!data || typeof data !== 'object' || (!data.id_str && !data.id && !data.text)) throw new Error('x_deleted');
+  if (data.__typename === 'TweetTombstone' || data.tombstone) {
+    const hint = JSON.stringify(data.tombstone || data).toLowerCase();
+    if (hint.indexOf('protect') >= 0 || hint.indexOf('blocked') >= 0) throw new Error('x_protected');
+    throw new Error('x_unavailable');
+  }
   const media = (data.mediaDetails || [])[0];
-  if (!media) throw new Error('x_no_media');
+  if (!media) {
+    if (data.card || data.quoted_tweet) throw new Error('x_no_media_in_post');
+    throw new Error('x_text_only');
+  }
   if (media.type === 'video' || media.type === 'animated_gif') {
     const variants = (media.video_info?.variants || [])
       .filter(v => v.content_type === 'video/mp4' && v.url)
       .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
-    if (!variants.length) throw new Error('x_no_video');
+    if (!variants.length) throw new Error('x_no_video_variant');
     return { kind: 'video', url: variants[0].url, title: (data.text || '').slice(0, 400), author: data.user?.name || '', thumb: media.media_url_https || null, referer: 'https://x.com/' };
   }
-  return { kind: 'image', url: media.media_url_https, title: (data.text || '').slice(0, 400), author: data.user?.name || '', referer: 'https://x.com/' };
+  if (media.type === 'photo' || media.media_url_https) {
+    return { kind: 'image', url: media.media_url_https, title: (data.text || '').slice(0, 400), author: data.user?.name || '', referer: 'https://x.com/' };
+  }
+  throw new Error('x_media_type_' + String(media.type || 'unknown').slice(0, 20));
 }
 
 async function resolveDirect(url) {
@@ -885,6 +931,21 @@ async function mediaSize(url) {
     const n = Number(r.headers.get('content-length') || 0);
     return n || null;
   } catch (e) { return null; }
+}
+
+// Anonymous download stats: size, type and platform only. Never a link, a
+// file name, a chat id or any user identifier.
+async function dlStat(env, platform, size, mime, kind, ok, reason) {
+  try {
+    await run(env, 'INSERT INTO dl_stats (ts, bot_key, platform, size_bytes, mime, kind, ok, reason) VALUES (?,?,?,?,?,?,?,?)',
+      Date.now(), env.BOT_KEY, platform || null, Number(size) || null, mime ? String(mime).slice(0, 60) : null,
+      kind ? String(kind).slice(0, 20) : null, ok ? 1 : 0, reason ? String(reason).slice(0, 60) : null);
+  } catch (e) { /* stats must never break a download */ }
+}
+
+function techReason(e) {
+  const msg = String((e && e.message) || e || 'unknown');
+  return msg.replace(/https?:\/\/\S+/gi, '[url]').replace(/\s+/g, ' ').slice(0, 80);
 }
 
 /* ---------------- sending ---------------- */
@@ -963,7 +1024,7 @@ async function uploadToTelegram(env, chatId, media, lang) {
   const len = Number(head.headers.get('content-length') || media.size || 0);
   if (len && len > MAX_UPLOAD) {
     await sendText(env, chatId, `${S.tooBig((len / 1048576).toFixed(1))}\n${media.url}`);
-    return { sent: false, big: true, via: media.via || 'direct' };
+    return { sent: false, big: true, size: len || null, mime: null, kind: media.kind || null, via: media.via || 'direct' };
   }
   const ctype = (head.headers.get('content-type') || '').toLowerCase();
   if (ctype && !/^(video|image|audio|application\/octet-stream)/.test(ctype)) throw new Error('bad_media_type_' + ctype.slice(0, 30));
@@ -971,7 +1032,7 @@ async function uploadToTelegram(env, chatId, media, lang) {
   if (buf.byteLength < 5000) throw new Error('media_too_small_' + buf.byteLength);
   if (buf.byteLength > MAX_UPLOAD) {
     await sendText(env, chatId, `${S.tooBig((buf.byteLength / 1048576).toFixed(1))}\n${media.url}`);
-    return { sent: false, big: true, via: media.via || 'direct' };
+    return { sent: false, big: true, size: len || null, mime: null, kind: media.kind || null, via: media.via || 'direct' };
   }
   const esc = (x) => String(x || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   const caption = esc([media.title, media.author ? '— ' + media.author : ''].filter(Boolean).join(' ')).slice(0, 900);
@@ -994,7 +1055,7 @@ async function uploadToTelegram(env, chatId, media, lang) {
     if (caption) form2.append('caption', caption.slice(0, 900));
     res = await tgForm(env, 'sendDocument', form2);
   }
-  return { sent: !!res.ok, big: false, via: media.via || 'direct' };
+  return { sent: !!res.ok, big: false, size: buf.byteLength, mime: ctype || null, kind: media.kind || null, via: media.via || 'direct' };
 }
 
 
@@ -1746,11 +1807,19 @@ async function onLink(env, chatId, user, lang, found) {
     }
     await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
       env.BOT_KEY, Date.now(), chatId, found.platform, out.sent ? 1 : 0, Date.now() - started, out.big ? 'big' : 'ok:' + (out.via || '-'));
+    await dlStat(env, found.platform, out.size, out.mime, out.kind, !!out.sent, out.big ? 'too_big' : null);
   } catch (e) {
+    const reason = techReason(e);
     await bump(env, 'fail_' + found.platform);
     await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
-      env.BOT_KEY, Date.now(), chatId, found.platform, 0, Date.now() - started, String(e.message || e).slice(0, 80));
-    await sendText(env, chatId, S.failed);
+      env.BOT_KEY, Date.now(), chatId, found.platform, 0, Date.now() - started, reason);
+    await dlStat(env, found.platform, null, null, null, false, reason);
+    let msg = S.failed;
+    if (/^x_text_only|^x_no_media_in_post|^x_no_video_variant/.test(reason)) msg = S.xNoVideo;
+    else if (/^x_deleted|^x_unavailable|^x_http_404/.test(reason)) msg = S.xGone;
+    else if (/^x_protected/.test(reason)) msg = S.xPrivate;
+    else if (/^x_not_a_tweet/.test(reason)) msg = S.xNotTweet;
+    await sendText(env, chatId, msg);
   }
 }
 
