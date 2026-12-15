@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.19';
+const VERSION = '1.0.20';
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
 const GLOBAL_DAILY = 3500;
@@ -610,6 +610,7 @@ const LANGS = [
 // A language is offered only when every screen of that bot is translated and tested.
 const KIND_LANGS = {
   tasbih: ['ar', 'en', 'es', 'fr', 'hi', 'zh'],
+  zakhrafa: ['ar', 'en', 'es', 'fr', 'hi', 'zh'],
 };
 const DEFAULT_LANGS = ['ar', 'en'];
 
@@ -1220,6 +1221,17 @@ function zkSubst(s) {
   return out;
 }
 
+function zkBetween(s, sep) {
+  const arr = [...s];
+  let out = '';
+  for (let i = 0; i < arr.length; i++) {
+    out += arr[i];
+    const nx = arr[i + 1];
+    if (nx && arr[i] !== ' ' && arr[i] !== '\n' && nx !== ' ' && nx !== '\n') out += sep;
+  }
+  return out;
+}
+
 const ZK = [
   { id: 'a1', grp: 'ar', ar: 'تطويل', en: 'Tatweel', fn: (s) => zkTatweel(s) },
   { id: 'a2', grp: 'ar', ar: 'إطار مزخرف ﴿﴾', en: 'Ornate frame', risky: true, fn: (s) => '\uFD3F ' + s + ' \uFD3E' },
@@ -1238,6 +1250,9 @@ const ZK = [
   { id: 'a15', grp: 'ar', ar: 'متباعد', en: 'Spaced out', fn: (s) => zkSpace(s) },
   { id: 'a16', grp: 'ar', ar: 'مقلوب', en: 'Reversed', fn: (s) => zkReverse(s) },
   { id: 'a17', grp: 'ar', ar: 'حروف بديلة (ڤ ڨ ژ چ گ)', en: 'Letter variants', fn: (s) => zkSubst(s) },
+  { id: 'a18', grp: 'ar', ar: 'نقاط بين الحروف', en: 'Dots between letters', fn: (s) => zkBetween(s, '\u2022') },
+  { id: 'a19', grp: 'ar', ar: 'إطار ماسة', en: 'Diamond frame', fn: (s) => '\u2756 ' + s + ' \u2756' },
+  { id: 'a20', grp: 'ar', ar: 'إطار سهم', en: 'Arrow frame', fn: (s) => '\u27A4 ' + s + ' \u27A4' },
 ];
 
 const ZK_MAPS = {
