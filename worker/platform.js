@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.20';
+const VERSION = '1.0.22';
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
 const GLOBAL_DAILY = 3500;
@@ -611,6 +611,7 @@ const LANGS = [
 const KIND_LANGS = {
   tasbih: ['ar', 'en', 'es', 'fr', 'hi', 'zh'],
   zakhrafa: ['ar', 'en', 'es', 'fr', 'hi', 'zh'],
+  azkar: ['ar', 'en', 'es', 'fr', 'hi', 'zh'],
 };
 const DEFAULT_LANGS = ['ar', 'en'];
 
@@ -1660,18 +1661,22 @@ const KIND_WELCOME = {
     zakhrafa: (f) => `أهلاً${f ? ' ' + f : ''} 👋\n\nابعت أي كلمة أو جملة وأنا أرجّعهالك مزخرفة بأكتر من شكل، تختار اللي يعجبك وتنسخه على طول.\n\nمجاني.`,
   },
   es: {
+    azkar: (f) => `Recordatorios de la mañana, la tarde y la noche, tarjeta a tarjeta.`,
     tasbih: (f) => `Pulsa el botón y cada tasbih se cuenta solo. El total se queda contigo.`,
     zakhrafa: (f) => `Hola${f ? ' ' + f : ''} 👋\n\nEnvía cualquier palabra o frase y te la devuelvo con varios estilos decorativos; elige uno y cópialo donde quieras.\n\nEs gratis.`,
   },
   fr: {
+    azkar: (f) => `Rappels du matin, du soir et du coucher, carte par carte.`,
     tasbih: (f) => `Appuie sur le bouton et chaque tasbih se compte tout seul. Le total reste avec toi.`,
     zakhrafa: (f) => `Salut${f ? ' ' + f : ''} 👋\n\nEnvoie un mot ou une phrase et je te la rends avec plusieurs styles décoratifs ; choisis-en un et copie-le partout.\n\nC'est gratuit.`,
   },
   hi: {
+    azkar: (f) => `सुबह, शाम और सोने के ज़िक्र, एक-एक कार्ड में।`,
     tasbih: (f) => `बटन दबाइए और हर तस्बीह अपने आप गिनी जाएगी। कुल जोड़ आपके पास रहेगा।`,
     zakhrafa: (f) => `नमस्ते${f ? ' ' + f : ''} 👋\n\nकोई शब्द या वाक्य भेजिए और मैं उसे कई सजावटी अंदाज़ में लौटा दूँगा; एक चुनिए और कहीं भी कॉपी कीजिए।\n\nमुफ़्त।`,
   },
   zh: {
+    azkar: (f) => `晨间、晚间和睡前的记念，一张卡片一张卡片地读。`,
     tasbih: (f) => `按下按钮，每一遍赞念都会自动记上，总数一直保存在你这里。`,
     zakhrafa: (f) => `你好${f ? ' ' + f : ''} 👋\n\n发一个词或一句话，我用多种花样样式回给你；挑一个，随便复制到哪里。\n\n免费。`,
   },
@@ -1690,7 +1695,7 @@ const KIND_WELCOME = {
 
 function welcomeFor(lang, kind) {
   const table = KIND_WELCOME[lang] || KIND_WELCOME.en;
-  const fn = table[kind] || table.saver;
+  const fn = table[kind] || table.saver || (KIND_WELCOME.en[kind] || KIND_WELCOME.en.saver);
   return fn('');
 }
 
