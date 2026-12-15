@@ -1,0 +1,175 @@
+{
+ "name": "Français",
+ "welcome": {
+  "args": [
+   "first"
+  ],
+  "tpl": "Salut${first ? ' ' + first : ''} 👋\n\nEnvoie-moi un lien vidéo TikTok ou X (Twitter) et je te renvoie le fichier ici, sans filigrane et sans pub.\n\nC'est gratuit."
+ },
+ "help": "Comment m'utiliser :\n\n1. Copie le lien de la vidéo\n2. Colle-le ici\n3. Je te renvoie le fichier en quelques secondes\n\nFonctionne avec : TikTok, X/Twitter et tout lien direct d'image ou de vidéo.\n\nCommandes : /start /help /lang /quota /share",
+ "working": "⏳ Je récupère ton fichier...",
+ "unsupported": "Ce lien n'est pas encore pris en charge. Je gère TikTok, X (Twitter) et les liens directs.",
+ "notALink": "Envoie-moi un lien TikTok ou X et je te le télécharge.",
+ "ctReady": "C'est fait. Tu es maintenant le propriétaire de ce bot et tout ce qu'on lui envoie t'arrive ici.",
+ "ctStart": "Envoie ton message. Il arrive au propriétaire du bot avec ton nom et ton identifiant Telegram.",
+ "ctOwner": {
+  "args": [
+   "n"
+  ],
+  "tpl": "Tu es le propriétaire. Messages reçus : ${n}"
+ },
+ "ctHead": {
+  "args": [
+   "who",
+   "body"
+  ],
+  "tpl": "Nouveau message\nDe : ${who}\n\n${body}"
+ },
+ "ctThanks": "Envoyé. Ton message, ton nom et ton identifiant Telegram sont arrivés au propriétaire du bot.",
+ "failed": "Je n'ai pas pu récupérer ce fichier. Il est peut-être privé, supprimé, ou la plateforme a refusé. Essaie un autre lien.",
+ "tooBig": {
+  "args": [
+   "mb"
+  ],
+  "tpl": "Ce fichier fait ${mb} Mo et je ne peux envoyer que 49 Mo ici. Voici le lien direct :"
+ },
+ "quotaUser": {
+  "args": [
+   "n"
+  ],
+  "tpl": "Tu as utilisé tes ${n} liens du jour. Reviens demain 🙏"
+ },
+ "quotaGlobal": "Trop de charge en ce moment. Réessaie dans un moment.",
+ "quotaLeft": {
+  "args": [
+   "n"
+  ],
+  "tpl": "Il te reste ${n} liens aujourd'hui."
+ },
+ "share": "Tu en veux un autre ? Envoie le lien 👇",
+ "shareBtn": "📤 Partager le bot",
+ "addGroup": "➕ Ajoute-moi à ton groupe",
+ "sponsorTag": "Annonce",
+ "langSet": "C'est noté, je te parle en français à partir de maintenant.",
+ "stats": "Statistiques",
+ "noStats": "Pas encore de statistiques.",
+ "prayerAsk": "Envoie le nom d'une ville et je te donne les horaires de prière du jour.",
+ "prayerNotFound": "Je n'ai pas trouvé cette ville. Essaie une autre orthographe.",
+ "prayerErr": "Impossible d'obtenir les horaires maintenant. Réessaie bientôt.",
+ "prayerHeader": {
+  "args": [
+   "city",
+   "date"
+  ],
+  "tpl": "Horaires de prière à ${city}${date ? ' — ' + date : ''}"
+ },
+ "prayerFajr": "Fajr",
+ "prayerDhuhr": "Dhuhr",
+ "prayerAsr": "Asr",
+ "prayerMaghrib": "Maghrib",
+ "prayerIsha": "Isha",
+ "prayerNext": {
+  "args": [
+   "name",
+   "h",
+   "m"
+  ],
+  "tpl": "Suivante : ${name} dans ${h}h ${m}m"
+ },
+ "prayerNextShort": {
+  "args": [
+   "name",
+   "m"
+  ],
+  "tpl": "Suivante : ${name} dans ${m}m"
+ },
+ "weatherAsk": "Envoie le nom d'une ville et je te donne la météo.",
+ "weatherNotFound": "Je n'ai pas trouvé cette ville. Essaie un autre nom.",
+ "weatherErr": "Le service météo ne répond pas. Réessaie bientôt.",
+ "weatherTemp": "Temp",
+ "weatherHum": "Humidité",
+ "weatherWind": "Vent",
+ "weatherHigh": "Max",
+ "weatherLow": "Min",
+ "qrAsk": "Envoie un texte ou un lien et je te fais un QR code.",
+ "qrTooLong": "C'est trop long pour un QR code. Reste sous 400 caractères.",
+ "qrBusy": "Le service QR est occupé. Réessaie dans un instant.",
+ "tbAsk": "Appuie sur le bouton chaque fois que tu termines un tasbih.",
+ "tbBtnAdd": "Compter +1",
+ "tbBtnReset": "Remettre à zéro",
+ "tbToday": {
+  "args": [
+   "n"
+  ],
+  "tpl": "Aujourd'hui : ${n}"
+ },
+ "tbAll": {
+  "args": [
+   "n"
+  ],
+  "tpl": "Total : ${n}"
+ },
+ "tbStreak": {
+  "args": [
+   "n"
+  ],
+  "tpl": "🔥 ${n} jours de suite"
+ },
+ "tbMilestone": {
+  "args": [
+   "n"
+  ],
+  "tpl": "MashaAllah, ${n} aujourd'hui 🤍"
+ },
+ "tbKeep": {
+  "args": [
+   "n"
+  ],
+  "tpl": "${n} ✔️ continue"
+ },
+ "tbResetDone": "Remis à zéro. On repart 🤍",
+ "tbDua": "Avant de commencer : demande la miséricorde pour le père du propriétaire du bot, Mohamed Khalil Ismail 🤍 et les bénédictions sur le Prophète ﷺ.",
+ "zkAsk": "Envoie un mot ou une phrase et je te la rends avec des styles décoratifs à copier partout.",
+ "zkPick": "Touche un style pour le recevoir seul :",
+ "zkSafe": "Tous ces styles s'affichent dans Telegram et WhatsApp. Si un style apparaît en carrés vides sur un vieux téléphone, essaie le suivant.",
+ "zkBtnOne": "Un seul style",
+ "tbFirstText": "C'est un compteur de tasbih : appuie sur « Compter +1 » chaque fois et il garde ton total. J'ai compté le premier 👇",
+ "tbAskRemind": "Je te le rappelle chaque jour ? Choisis une heure, et je ne t'écris pas si tu ne choisis pas.",
+ "tbRemindSet": {
+  "args": [
+   "hm"
+  ],
+  "tpl": "C'est noté, je te rappelle chaque jour à ${hm}."
+ },
+ "tbRemindOff": "Pas de rappels. Écris /remind si tu changes d'avis.",
+ "tbRemindPing": {
+  "args": [
+   "n"
+  ],
+  "tpl": "🕌 Heure du tasbih\nAujourd'hui : ${n}"
+ },
+ "tbHelp": "Comment je marche :\n\n1. Appuie sur « Compter +1 » chaque fois que tu termines un tasbih\n2. Le compteur se sauvegarde seul, ferme Telegram et il est toujours là\n3. « Remettre à zéro » repart pour la journée et garde ton total\n\nCommandes : /start /tasbih /reset /remind /lang /share",
+ "noteArabic": "Le texte du dhikr est en arabe.",
+ "adhBtn": "📖 Adhkar (en arabe)",
+ "langAsk": "Choisis ta langue :",
+ "remind6": "6 h",
+ "remind12": "12 h",
+ "remind20": "20 h",
+ "remindOff": "Non merci",
+ "zkGroups": {
+  "ar": "Arabe",
+  "latin": "Latin",
+  "sym": "Symboles",
+  "safe": "Sûr"
+ },
+ "adhMenu": "Choisis une section :",
+ "adhPrev": "◀ Précédent",
+ "adhNext": "Suivant ▶",
+ "adhCounter": "🔢 Compteur",
+ "adhSec": {
+  "morning": "Adhkar du matin",
+  "evening": "Adhkar du soir",
+  "sleep": "Adhkar du sommeil",
+  "prayer": "Adhkar après la prière"
+ }
+}

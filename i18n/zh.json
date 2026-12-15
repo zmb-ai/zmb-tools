@@ -1,0 +1,175 @@
+{
+ "name": "中文",
+ "welcome": {
+  "args": [
+   "first"
+  ],
+  "tpl": "你好${first ? ' ' + first : ''} 👋\n\n把 TikTok 或 X（推特）的视频链接发给我，我把文件直接发回这里，无水印，不啰嗦。\n\n完全免费。"
+ },
+ "help": "使用方法：\n\n1. 复制视频链接\n2. 粘贴到这里\n3. 几秒内把文件发回给你\n\n支持：TikTok、X/推特，以及任何图片或视频直链。\n\n命令：/start /help /lang /quota /share",
+ "working": "⏳ 正在获取文件……",
+ "unsupported": "这个链接还不支持。我支持 TikTok、X（推特）和直链。",
+ "notALink": "把 TikTok 或 X 的视频链接发给我，我来下载。",
+ "ctReady": "好了。你现在是这个机器人的主人，别人发来的消息都会到你这里。",
+ "ctStart": "发送你的消息。它会连同你的 Telegram 名字和用户名一起送到机器人主人那里。",
+ "ctOwner": {
+  "args": [
+   "n"
+  ],
+  "tpl": "你是主人。已收到消息：${n}"
+ },
+ "ctHead": {
+  "args": [
+   "who",
+   "body"
+  ],
+  "tpl": "新消息\n来自：${who}\n\n${body}"
+ },
+ "ctThanks": "已发送。你的消息、名字和 Telegram 用户名已经送到机器人主人那里。",
+ "failed": "这个文件没取到。可能是私密的、已删除的，或者平台拒绝了请求。换一个链接试试。",
+ "tooBig": {
+  "args": [
+   "mb"
+  ],
+  "tpl": "这个文件有 ${mb} MB，这里最多只能发 49 MB。这是直链："
+ },
+ "quotaUser": {
+  "args": [
+   "n"
+  ],
+  "tpl": "今天的 ${n} 个链接已经用完了。明天再来 🙏"
+ },
+ "quotaGlobal": "现在负载很高，请稍后再试。",
+ "quotaLeft": {
+  "args": [
+   "n"
+  ],
+  "tpl": "今天还剩 ${n} 个链接。"
+ },
+ "share": "还要一个？把链接发来 👇",
+ "shareBtn": "📤 分享这个机器人",
+ "addGroup": "➕ 把我加到你的群",
+ "sponsorTag": "广告",
+ "langSet": "好的，从现在开始我用中文和你说话。",
+ "stats": "统计",
+ "noStats": "还没有统计。",
+ "prayerAsk": "发一个城市名，我给你今天的礼拜时间。",
+ "prayerNotFound": "没找到这个城市，换个写法试试。",
+ "prayerErr": "现在取不到时间，请稍后再试。",
+ "prayerHeader": {
+  "args": [
+   "city",
+   "date"
+  ],
+  "tpl": "${city} 的礼拜时间${date ? ' — ' + date : ''}"
+ },
+ "prayerFajr": "晨礼",
+ "prayerDhuhr": "晌礼",
+ "prayerAsr": "晡礼",
+ "prayerMaghrib": "昏礼",
+ "prayerIsha": "宵礼",
+ "prayerNext": {
+  "args": [
+   "name",
+   "h",
+   "m"
+  ],
+  "tpl": "下一番：${name}，还有 ${h} 小时 ${m} 分"
+ },
+ "prayerNextShort": {
+  "args": [
+   "name",
+   "m"
+  ],
+  "tpl": "下一番：${name}，还有 ${m} 分"
+ },
+ "weatherAsk": "发一个城市名，我告诉你天气。",
+ "weatherNotFound": "没找到这个城市，换个名字试试。",
+ "weatherErr": "天气服务暂时没回应，请稍后再试。",
+ "weatherTemp": "气温",
+ "weatherHum": "湿度",
+ "weatherWind": "风",
+ "weatherHigh": "最高",
+ "weatherLow": "最低",
+ "qrAsk": "发任意文字或链接，我给你做一个二维码。",
+ "qrTooLong": "这对二维码来说太长了，请控制在 400 个字符以内。",
+ "qrBusy": "二维码服务忙，请稍后再试。",
+ "tbAsk": "每念完一遍赞念，就按一次按钮。",
+ "tbBtnAdd": "计数 +1",
+ "tbBtnReset": "清零",
+ "tbToday": {
+  "args": [
+   "n"
+  ],
+  "tpl": "今天：${n}"
+ },
+ "tbAll": {
+  "args": [
+   "n"
+  ],
+  "tpl": "累计：${n}"
+ },
+ "tbStreak": {
+  "args": [
+   "n"
+  ],
+  "tpl": "🔥 连续 ${n} 天"
+ },
+ "tbMilestone": {
+  "args": [
+   "n"
+  ],
+  "tpl": "MashaAllah，今天 ${n} 🤍"
+ },
+ "tbKeep": {
+  "args": [
+   "n"
+  ],
+  "tpl": "${n} ✔️ 继续"
+ },
+ "tbResetDone": "已清零，重新开始 🤍",
+ "tbDua": "开始之前：请为机器人主人的父亲 Mohamed Khalil Ismail 祈求慈悯 🤍，并祝福先知 ﷺ。",
+ "zkAsk": "发一个词或一句话，我用各种花样样式回给你，随便复制到哪里都行。",
+ "zkPick": "点一个样式，单独给你：",
+ "zkSafe": "这些样式在 Telegram 和 WhatsApp 里都能显示。如果老手机上某个样式显示成方框，试下一个。",
+ "zkBtnOne": "只要一个样式",
+ "tbFirstText": "这是一个赞念计数器：每按一次「计数 +1」就记一次，总数会一直保存。第一遍我已经帮你记上了 👇",
+ "tbAskRemind": "要我每天提醒你吗？选一个时间；你不选我就不发消息。",
+ "tbRemindSet": {
+  "args": [
+   "hm"
+  ],
+  "tpl": "好，我每天 ${hm} 提醒你。"
+ },
+ "tbRemindOff": "不提醒。改变主意就发 /remind。",
+ "tbRemindPing": {
+  "args": [
+   "n"
+  ],
+  "tpl": "🕌 赞念时间\n今天：${n}"
+ },
+ "tbHelp": "我的用法：\n\n1. 每念完一遍赞念，按一次「计数 +1」\n2. 计数自动保存，关掉 Telegram 再打开还在\n3. 「清零」把今天的计数归零，累计总数保留\n\n命令：/start /tasbih /reset /remind /lang /share",
+ "noteArabic": "赞念原文为阿拉伯语。",
+ "adhBtn": "📖 赞念（阿拉伯语）",
+ "langAsk": "选择你的语言：",
+ "remind6": "早上 6 点",
+ "remind12": "中午 12 点",
+ "remind20": "晚上 8 点",
+ "remindOff": "不用了",
+ "zkGroups": {
+  "ar": "阿拉伯",
+  "latin": "拉丁",
+  "sym": "符号",
+  "safe": "安全"
+ },
+ "adhMenu": "选择一个分类：",
+ "adhPrev": "◀ 上一个",
+ "adhNext": "下一个 ▶",
+ "adhCounter": "🔢 计数器",
+ "adhSec": {
+  "morning": "晨间赞念",
+  "evening": "晚间赞念",
+  "sleep": "睡前赞念",
+  "prayer": "礼拜后赞念"
+ }
+}

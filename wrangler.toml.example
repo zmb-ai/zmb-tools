@@ -1,0 +1,17 @@
+# Copy to wrangler.toml and fill in your own D1 database id.
+name = "zmb-bots"
+main = "worker/platform.js"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "zmb-bots"
+database_id = "<your-d1-database-id>"
+
+[vars]
+# Fallback bot identity for a single-bot deployment. Multi-bot deployments
+# read each bot from the `bots` table instead.
+BOT_KEY = "sav-ar"
+BOT_USERNAME = "ZmbSaverBot"
+BOT_KIND = "saver"
+BOT_LANG = "ar"

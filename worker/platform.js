@@ -1,0 +1,2762 @@
+// Multi-bot platform: one Worker serves every bot on the account.
+// A new bot = a row in `bots` (BotFather token + kind), no code change.
+
+const VERSION = '1.0.19';
+const MAX_UPLOAD = 49 * 1024 * 1024;
+const USER_DAILY = 25;
+const GLOBAL_DAILY = 3500;
+const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
+
+/* ---------------- telegram ---------------- */
+async function tg(env, method, body) {
+  const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  let j = {};
+  try { j = await r.json(); } catch (e) { j = { ok: false, description: 'bad json' }; }
+  if (!j.ok) console.log('tg_fail', method, j.error_code, j.description);
+  return j;
+}
+
+async function tgForm(env, method, form) {
+  const r = await fetch(`https://api.telegram.org/bot${env.BOT_TOKEN}/${method}`, { method: 'POST', body: form });
+  let j = {};
+  try { j = await r.json(); } catch (e) { j = { ok: false, description: 'bad json' }; }
+  if (!j.ok) console.log('tg_fail', method, j.error_code, j.description);
+  return j;
+}
+
+/* ---------------- d1 ---------------- */
+async function q(env, sql, ...args) { return env.DB.prepare(sql).bind(...args).all(); }
+async function q1(env, sql, ...args) { return env.DB.prepare(sql).bind(...args).first(); }
+async function run(env, sql, ...args) { return env.DB.prepare(sql).bind(...args).run(); }
+
+function todayUTC(d = new Date()) { return d.toISOString().slice(0, 10); }
+
+async function getUser(env, chatId, from) {
+  const bk = env.BOT_KEY;
+  let u = await q1(env, 'SELECT * FROM users WHERE bot_key = ? AND chat_id = ?', bk, chatId);
+  if (u) {
+    await run(env, 'UPDATE users SET last_seen = ? WHERE bot_key = ? AND chat_id = ?', Date.now(), bk, chatId);
+    return u;
+  }
+  const lang = (from && from.language_code || '').toLowerCase().startsWith('ar') ? 'ar' : 'en';
+  await run(env,
+    'INSERT OR IGNORE INTO users (bot_key, chat_id, lang, created_at, last_seen, day, day_count, referred_by) VALUES (?,?,?,?,?,?,0,?)',
+    bk, chatId, lang, Date.now(), Date.now(), todayUTC(), 0);
+  u = await q1(env, 'SELECT * FROM users WHERE bot_key = ? AND chat_id = ?', bk, chatId);
+  return u;
+}
+
+async function getConfig(env, key, fallback = null) {
+  const row = await q1(env, 'SELECT v FROM config WHERE bot_key = ? AND k = ?', env.BOT_KEY, key);
+  return row ? row.v : fallback;
+}
+async function setConfig(env, key, value) {
+  return run(env, 'INSERT INTO config (bot_key, k, v) VALUES (?,?,?) ON CONFLICT(bot_key,k) DO UPDATE SET v = excluded.v', env.BOT_KEY, key, String(value));
+}
+
+// Comma-separated chat ids in the per-bot `admins` config row. Owner-only commands.
+async function isAdmin(env, chatId) {
+  const raw = await getConfig(env, 'admins', '');
+  const ids = String(raw).split(',').map(s => s.trim()).filter(Boolean);
+  return ids.includes(String(chatId));
+}
+
+/* ---------------- counters ---------------- */
+async function bump(env, metric, by = 1) {
+  const day = todayUTC();
+  return run(env,
+    'INSERT INTO counters (bot_key, day, metric, n) VALUES (?,?,?,?) ON CONFLICT(bot_key,day,metric) DO UPDATE SET n = n + excluded.n',
+    env.BOT_KEY, day, metric, by);
+}
+async function readCounters(env, day) {
+  const rows = await q(env, 'SELECT metric, n FROM counters WHERE bot_key = ? AND day = ?', env.BOT_KEY, day);
+  const out = {};
+  for (const r of rows.results || []) out[r.metric] = r.n;
+  return out;
+}
+
+/* ---------------- quota ---------------- */
+async function takeQuota(env, user) {
+  const day = todayUTC();
+  const global = await readCounters(env, day);
+  if ((global.links || 0) >= GLOBAL_DAILY) return { ok: false, reason: 'global' };
+  if (user.day !== day) {
+    await run(env, 'UPDATE users SET day = ?, day_count = 0 WHERE bot_key = ? AND chat_id = ?', day, env.BOT_KEY, user.chat_id);
+    user.day = day; user.day_count = 0;
+  }
+  if ((user.day_count || 0) >= USER_DAILY) return { ok: false, reason: 'user' };
+  await run(env, 'UPDATE users SET day_count = day_count + 1 WHERE bot_key = ? AND chat_id = ?', env.BOT_KEY, user.chat_id);
+  await bump(env, 'links');
+  return { ok: true, left: USER_DAILY - (user.day_count + 1) };
+}
+
+/* ---------------- languages ---------------- */
+const L = {
+  ar: {
+    name: 'العربية',
+    welcome: (first) => `أهلاً${first ? ' ' + first : ''} 👋\n\nابعتلي أي لينك فيديو من تيك توك أو إكس (تويتر) وأنا أنزّله لك هنا على طول، من غير علامة مائية ومن غير إعلانات مزعجة.\n\nالاستخدام مجاني بالكامل.`,
+    help: `إزاي تستخدمني:\n\n١. انسخ لينك الفيديو\n٢. الصقه هنا وابعته\n٣. هجيلك بالفيديو في ثواني\n\nبشتغل مع: تيك توك، إكس/تويتر، وأي لينك مباشر لصورة أو فيديو.\n\nأوامر: /start /help /lang /quota /share`,
+    working: '⏳ بجيب الفيديو...',
+    unsupported: 'اللينك ده مش مدعوم لسه. بشتغل مع تيك توك وإكس (تويتر) واللينكات المباشرة.',
+    notALink: 'ابعتلي لينك فيديو من تيك توك أو إكس وأنا هنزّله لك.',
+    ctReady: 'تمام، أنت صاحب البوت دلوقتي وأي رسالة تيجي هتوصلك هنا.',
+    ctStart: 'ابعت رسالتك، وهتوصل لصاحب البوت ومعاها اسمك ويوزرك على تيليجرام.',
+    ctOwner: (n) => 'أنت صاحب البوت. عدد الرسائل اللي وصلتك: ' + n,
+    ctHead: (who, body) => 'رسالة جديدة\nمن: ' + who + '\n\n' + body,
+    ctThanks: 'وصلت رسالتك. بنبعت لصاحب البوت رسالتك ومعاها اسمك ويوزرك على تيليجرام.',
+    failed: 'مقدرتش أحمّل الفيديو ده. ممكن يكون خاص أو محذوف أو المنصة رفضت الطلب. جرّب لينك تاني.',
+    tooBig: (mb) => `الفيديو حجمه ${mb} ميجا، وأكبر حجم أقدر أبعته هنا ٤٩ ميجا. ده اللينك المباشر تحمّله بنفسك:`,
+    quotaUser: (n) => `خلصت الـ ${n} لينك بتوع النهاردة. رجّعلي بكرة وأنا تحت أمرك 🙏`,
+    quotaGlobal: 'الضغط عالي جداً دلوقتي. جرّب تاني بعد شوية.',
+    quotaLeft: (n) => `فاضل لك ${n} لينك النهاردة.`,
+    share: 'عايز تنزّل حاجة تانية؟ ابعت اللينك 👇',
+    shareBtn: '📤 شارك البوت',
+    addGroup: '➕ ضيفني لمجموعتك',
+    sponsorTag: 'إعلان',
+    langSet: 'تمام، هكلّمك بالعربي من دلوقتي.',
+    langAsk: 'اختار اللغة اللي تحب أكلمك بيها:',
+    noteArabic: '',
+    adhBtn: '📖 الأذكار',
+    remind6: '٦ الصبح',
+    remind12: '١٢ الظهر',
+    remind20: '٨ بالليل',
+    remindOff: 'لا شكراً',
+    stats: 'الإحصائيات',
+    noStats: 'مفيش إحصائيات لسه.',
+    prayerAsk: 'ابعتلي اسم المدينة وأنا أجيبلك مواعيد الصلاة النهاردة.',
+    prayerNotFound: 'مش لاقي المدينة دي. جرّب تكتبها بشكل تاني.',
+    prayerErr: 'مقدرتش أجيب المواعيد دلوقتي. جرّب تاني بعد شوية.',
+    prayerHeader: (city, date) => `مواعيد الصلاة في ${city}${date ? ' — ' + date : ''}`,
+    prayerFajr: 'الفجر',
+    prayerDhuhr: 'الظهر',
+    prayerAsr: 'العصر',
+    prayerMaghrib: 'المغرب',
+    prayerIsha: 'العشاء',
+    prayerNext: (name, h, m) => `الصلاة الجاية: ${name} بعد ${h} ساعة و ${m} دقيقة`,
+    prayerNextShort: (name, m) => `الصلاة الجاية: ${name} بعد ${m} دقيقة`,
+    weatherAsk: 'ابعتلي اسم المدينة وأنا أقولك الطقس.',
+    weatherNotFound: 'مش لاقي المدينة دي. جرّب اسم تاني.',
+    weatherErr: 'خدمة الطقس مش راضية ترد دلوقتي. جرّب بعد شوية.',
+    weatherTemp: 'الحرارة',
+    weatherHum: 'الرطوبة',
+    weatherWind: 'الرياح',
+    weatherHigh: 'العليا',
+    weatherLow: 'الصغرى',
+    qrAsk: 'ابعتلي أي نص أو لينك وأنا أعملك كود QR.',
+    qrTooLong: 'النص طويل أوي على كود QR. خليه أقل من 400 حرف.',
+    qrBusy: 'خدمة الكود مشغولة دلوقتي. جرّب تاني بعد شوية.',
+    tbAsk: 'اضغط الزر تحت كل ما تسبّح.',
+    tbBtnAdd: 'سبّح +١',
+    tbBtnReset: 'تصفير',
+    tbToday: (n) => `النهاردة: ${n}`,
+    tbAll: (n) => `المجموع الكلي: ${n}`,
+    tbStreak: (n) => `🔥 ${n} أيام على التوالي`,
+    tbMilestone: (n) => `ما شاء الله، ${n} تسبيحة النهاردة 🤍`,
+    tbKeep: (n) => `${n} ✔️ كمّل`,
+    tbResetDone: 'اتصفّر. نبدأ من الأول 🤍',
+    tbDua: 'قبل ما تبدأ: ادعي بالرحمة لوالد صاحب البوت، محمد خليل إسماعيل 🤍 وصلّي على النبي ﷺ.',
+    zkAsk: 'ابعت أي كلمة أو جملة وأنا أرجّعهالك مزخرفة، وتختار الشكل اللي يعجبك.',
+    zkPick: 'اضغط على أي شكل تاخده لوحده:',
+    zkSafe: 'كل الأشكال دي بتشتغل في تليجرام وواتساب. لو شكل طلع مربعات على موبايل قديم، جرّب اللي بعده.',
+    zkBtnOne: 'شكل واحد بس',
+    tbFirstText: 'دي عدّاد تسبيح: كل مرة تضغط «سبّح +١» بتتسجل، والعداد بيحفظ مجموعك. حسبتلك أول واحدة 👇',
+    tbAskRemind: 'أفكّرك كل يوم؟ اختار وقت، ومش هبعت لحد ما تختار.',
+    tbRemindSet: (hm) => `تمام، هفكّرك كل يوم الساعة ${hm}.`,
+    tbRemindOff: 'مفيش تذكير. لو غيرت رأيك اكتب /remind.',
+    tbRemindPing: (n) => `🕌 وقت التسبيح\nالنهاردة: ${n}`,
+    tbHelp: 'إزاي تستخدمني:\n\n١. اضغط زر «سبّح +١» كل ما تخلّص تسبيحة\n٢. العداد بيتحفظ لوحده، لو قفلت تليجرام وفتحته تاني هتلاقيه زي ما هو\n٣. «تصفير» بيبدأ عدّ النهاردة من الأول، والمجموع الكلي بيفضل محفوظ\n\nأوامر: /start /tasbih /reset /remind /lang /share',
+  },
+  en: {
+    name: 'English',
+    welcome: (first) => `Hey${first ? ' ' + first : ''} 👋\n\nSend me any TikTok or X (Twitter) video link and I'll send the file back here, no watermark, no fuss.\n\nFree to use.`,
+    help: `How to use me:\n\n1. Copy a video link\n2. Paste it here\n3. I send the file back in seconds\n\nWorks with: TikTok, X/Twitter, and any direct image or video link.\n\nCommands: /start /help /lang /quota /share`,
+    working: '⏳ Fetching your file...',
+    unsupported: "That link isn't supported yet. I handle TikTok, X (Twitter) and direct media links.",
+    notALink: 'Send me a TikTok or X video link and I will fetch it.',
+    ctReady: 'Done. You are the owner of this bot; anything people send here comes to you.',
+    ctStart: 'Send your message. It reaches the bot owner together with your Telegram name and username.',
+    ctOwner: (n) => 'You are the owner. Messages received: ' + n,
+    ctHead: (who, body) => 'New message\nFrom: ' + who + '\n\n' + body,
+    ctThanks: 'Sent. Your message, your Telegram name and your username went to the bot owner.',
+    failed: "Couldn't fetch that one. It may be private, deleted, or the platform refused the request. Try another link.",
+    tooBig: (mb) => `That file is ${mb} MB and I can only send up to 49 MB here. Here is the direct link:`,
+    quotaUser: (n) => `You've used your ${n} links for today. Come back tomorrow 🙏`,
+    quotaGlobal: 'Heavy load right now. Try again in a bit.',
+    quotaLeft: (n) => `${n} links left today.`,
+    share: 'Want another one? Send the link 👇',
+    shareBtn: '📤 Share this bot',
+    addGroup: '➕ Add me to your group',
+    sponsorTag: 'Ad',
+    langSet: 'Done, I will talk to you in English from now on.',
+    langAsk: 'Choose the language you want me to use:',
+    noteArabic: '',
+    adhBtn: '📖 Adhkar',
+    remind6: '6 AM',
+    remind12: '12 PM',
+    remind20: '8 PM',
+    remindOff: 'No thanks',
+    stats: 'Stats',
+    noStats: 'No stats yet.',
+    prayerAsk: 'Send me a city name and I will get today\'s prayer times.',
+    prayerNotFound: 'I could not find that city. Try another spelling.',
+    prayerErr: 'Could not fetch the times right now. Try again shortly.',
+    prayerHeader: (city, date) => `Prayer times in ${city}${date ? ' — ' + date : ''}`,
+    prayerFajr: 'Fajr',
+    prayerDhuhr: 'Dhuhr',
+    prayerAsr: 'Asr',
+    prayerMaghrib: 'Maghrib',
+    prayerIsha: 'Isha',
+    prayerNext: (name, h, m) => `Next: ${name} in ${h}h ${m}m`,
+    prayerNextShort: (name, m) => `Next: ${name} in ${m}m`,
+    weatherAsk: 'Send me a city name and I will tell you the weather.',
+    weatherNotFound: 'I could not find that city. Try another name.',
+    weatherErr: 'The weather service is not answering right now. Try again shortly.',
+    weatherTemp: 'Temp',
+    weatherHum: 'Humidity',
+    weatherWind: 'Wind',
+    weatherHigh: 'High',
+    weatherLow: 'Low',
+    qrAsk: 'Send me any text or link and I will make a QR code.',
+    qrTooLong: 'That is too long for a QR code. Keep it under 400 characters.',
+    qrBusy: 'The QR service is busy. Try again in a moment.',
+    tbAsk: 'Tap the button each time you finish a tasbih.',
+    tbBtnAdd: 'Count +1',
+    tbBtnReset: 'Reset',
+    tbToday: (n) => `Today: ${n}`,
+    tbAll: (n) => `All time: ${n}`,
+    tbStreak: (n) => `🔥 ${n} days in a row`,
+    tbMilestone: (n) => `MashaAllah, ${n} today 🤍`,
+    tbKeep: (n) => `${n} ✔️ keep going`,
+    tbResetDone: 'Reset. Starting fresh 🤍',
+    tbDua: 'Before you start: make dua for the bot owner\'s father, Mohamed Khalil Ismail 🤍 and send blessings on the Prophet ﷺ.',
+    zkAsk: 'Send any word or sentence and I will give it back in fancy styles you can copy anywhere.',
+    zkPick: 'Tap a style to get it on its own:',
+    zkSafe: 'These render in Telegram and WhatsApp. If a style shows as empty boxes on an old phone, try the next one.',
+    zkBtnOne: 'One style only',
+    tbFirstText: 'This is a tasbih counter: tap "Count +1" each time and it keeps your total. I counted your first one 👇',
+    tbAskRemind: 'Shall I remind you every day? Pick a time, and I will not message you unless you do.',
+    tbRemindSet: (hm) => `Done, I will remind you every day at ${hm}.`,
+    tbRemindOff: 'No reminders. Type /remind if you change your mind.',
+    tbRemindPing: (n) => `🕌 Tasbih time\nToday: ${n}`,
+    tbHelp: 'How I work:\n\n1. Tap "Count +1" each time you finish a tasbih\n2. The count saves itself, close Telegram and it is still there\n3. "Reset" restarts today\'s count and keeps your all-time total\n\nCommands: /start /tasbih /reset /remind /lang /share',
+  },
+  es: {
+    name: "Español",
+    welcome: (first) => `Hola${first ? ' ' + first : ''} 👋
+
+Envíame un enlace de vídeo de TikTok o X (Twitter) y te devuelvo el archivo aquí, sin marca de agua y sin molestias.
+
+Es gratis.`,
+    help: "Cómo usarme:\n\n1. Copia el enlace del vídeo\n2. Pégalo aquí\n3. Te devuelvo el archivo en segundos\n\nFunciona con: TikTok, X/Twitter y cualquier enlace directo de imagen o vídeo.\n\nComandos: /start /help /lang /quota /share",
+    working: "⏳ Buscando tu archivo...",
+    unsupported: "Ese enlace aún no está soportado. Trabajo con TikTok, X (Twitter) y enlaces directos.",
+    notALink: "Envíame un enlace de TikTok o X y te lo descargo.",
+    ctReady: "Listo. Ahora eres el dueño de este bot y todo lo que la gente envíe aquí te llegará a ti.",
+    ctStart: "Envía tu mensaje. Llega al dueño del bot junto con tu nombre y tu usuario de Telegram.",
+    ctOwner: (n) => `Eres el dueño. Mensajes recibidos: ${n}`,
+    ctHead: (who, body) => `Mensaje nuevo
+De: ${who}
+
+${body}`,
+    ctThanks: "Enviado. Tu mensaje, tu nombre y tu usuario de Telegram llegaron al dueño del bot.",
+    failed: "No pude bajar ese archivo. Puede ser privado, borrado o la plataforma rechazó la petición. Prueba otro enlace.",
+    tooBig: (mb) => `El archivo pesa ${mb} MB y aquí solo puedo enviar hasta 49 MB. Este es el enlace directo:`,
+    quotaUser: (n) => `Ya usaste tus ${n} enlaces de hoy. Vuelve mañana 🙏`,
+    quotaGlobal: "Hay mucha carga ahora. Inténtalo en un rato.",
+    quotaLeft: (n) => `Te quedan ${n} enlaces hoy.`,
+    share: "¿Quieres otro? Manda el enlace 👇",
+    shareBtn: "📤 Compartir el bot",
+    addGroup: "➕ Añádeme a tu grupo",
+    sponsorTag: "Anuncio",
+    langSet: "Listo, hablo contigo en español desde ahora.",
+    stats: "Estadísticas",
+    noStats: "Todavía no hay estadísticas.",
+    prayerAsk: "Envíame el nombre de una ciudad y te doy los horarios de oración de hoy.",
+    prayerNotFound: "No encontré esa ciudad. Prueba con otra forma de escribirla.",
+    prayerErr: "No pude obtener los horarios ahora. Inténtalo en un rato.",
+    prayerHeader: (city, date) => `Horarios de oración en ${city}${date ? ' — ' + date : ''}`,
+    prayerFajr: "Fajr",
+    prayerDhuhr: "Dhuhr",
+    prayerAsr: "Asr",
+    prayerMaghrib: "Maghrib",
+    prayerIsha: "Isha",
+    prayerNext: (name, h, m) => `Siguiente: ${name} en ${h}h ${m}m`,
+    prayerNextShort: (name, m) => `Siguiente: ${name} en ${m}m`,
+    weatherAsk: "Envíame una ciudad y te digo el tiempo.",
+    weatherNotFound: "No encontré esa ciudad. Prueba con otro nombre.",
+    weatherErr: "El servicio del tiempo no responde ahora. Inténtalo en un rato.",
+    weatherTemp: "Temp",
+    weatherHum: "Humedad",
+    weatherWind: "Viento",
+    weatherHigh: "Máx",
+    weatherLow: "Mín",
+    qrAsk: "Envíame un texto o un enlace y te hago un código QR.",
+    qrTooLong: "Eso es demasiado largo para un código QR. Que no pase de 400 caracteres.",
+    qrBusy: "El servicio de QR está ocupado. Inténtalo en un momento.",
+    tbAsk: "Pulsa el botón cada vez que termines un tasbih.",
+    tbBtnAdd: "Contar +1",
+    tbBtnReset: "Reiniciar",
+    tbToday: (n) => `Hoy: ${n}`,
+    tbAll: (n) => `Total: ${n}`,
+    tbStreak: (n) => `🔥 ${n} días seguidos`,
+    tbMilestone: (n) => `MashaAllah, ${n} hoy 🤍`,
+    tbKeep: (n) => `${n} ✔️ sigue así`,
+    tbResetDone: "Reiniciado. Empezamos de nuevo 🤍",
+    tbDua: "Antes de empezar: pide misericordia para el padre del dueño del bot, Mohamed Khalil Ismail 🤍 y bendiciones para el Profeta ﷺ.",
+    zkAsk: "Envía cualquier palabra o frase y te la devuelvo con estilos decorativos que puedes copiar donde quieras.",
+    zkPick: "Toca un estilo para recibirlo solo:",
+    zkSafe: "Todos estos estilos se ven en Telegram y WhatsApp. Si uno sale como cuadros vacíos en un teléfono viejo, prueba el siguiente.",
+    zkBtnOne: "Solo un estilo",
+    tbFirstText: "Este es un contador de tasbih: pulsa «Contar +1» cada vez y guarda tu total. Te conté el primero 👇",
+    tbAskRemind: "¿Te recuerdo cada día? Elige una hora, y no te escribo si no eliges.",
+    tbRemindSet: (hm) => `Hecho, te recuerdo cada día a las ${hm}.`,
+    tbRemindOff: "Sin recordatorios. Escribe /remind si cambias de idea.",
+    tbRemindPing: (n) => `🕌 Hora del tasbih
+Hoy: ${n}`,
+    tbHelp: "Cómo funciono:\n\n1. Pulsa «Contar +1» cada vez que termines un tasbih\n2. El contador se guarda solo, cierra Telegram y sigue ahí\n3. «Reiniciar» empieza el día de cero y guarda tu total\n\nComandos: /start /tasbih /reset /remind /lang /share",
+    noteArabic: "El texto del dhikr está en árabe.",
+    adhBtn: "📖 Adhkar (en árabe)",
+    langAsk: "Elige tu idioma:",
+    remind6: "6 AM",
+    remind12: "12 PM",
+    remind20: "8 PM",
+    remindOff: "No, gracias",
+    zkGroups: { ar: "Árabe", latin: "Latino", sym: "Símbolos", safe: "Seguro" },
+    adhMenu: "Elige una sección:",
+    adhPrev: "◀ Anterior",
+    adhNext: "Siguiente ▶",
+    adhCounter: "🔢 Contador",
+    adhSec: { morning: "Adhkar de la mañana", evening: "Adhkar de la tarde", sleep: "Adhkar antes de dormir", prayer: "Adhkar después de la oración" },
+  },
+  fr: {
+    name: "Français",
+    welcome: (first) => `Salut${first ? ' ' + first : ''} 👋
+
+Envoie-moi un lien vidéo TikTok ou X (Twitter) et je te renvoie le fichier ici, sans filigrane et sans pub.
+
+C'est gratuit.`,
+    help: "Comment m'utiliser :\n\n1. Copie le lien de la vidéo\n2. Colle-le ici\n3. Je te renvoie le fichier en quelques secondes\n\nFonctionne avec : TikTok, X/Twitter et tout lien direct d'image ou de vidéo.\n\nCommandes : /start /help /lang /quota /share",
+    working: "⏳ Je récupère ton fichier...",
+    unsupported: "Ce lien n'est pas encore pris en charge. Je gère TikTok, X (Twitter) et les liens directs.",
+    notALink: "Envoie-moi un lien TikTok ou X et je te le télécharge.",
+    ctReady: "C'est fait. Tu es maintenant le propriétaire de ce bot et tout ce qu'on lui envoie t'arrive ici.",
+    ctStart: "Envoie ton message. Il arrive au propriétaire du bot avec ton nom et ton identifiant Telegram.",
+    ctOwner: (n) => `Tu es le propriétaire. Messages reçus : ${n}`,
+    ctHead: (who, body) => `Nouveau message
+De : ${who}
+
+${body}`,
+    ctThanks: "Envoyé. Ton message, ton nom et ton identifiant Telegram sont arrivés au propriétaire du bot.",
+    failed: "Je n'ai pas pu récupérer ce fichier. Il est peut-être privé, supprimé, ou la plateforme a refusé. Essaie un autre lien.",
+    tooBig: (mb) => `Ce fichier fait ${mb} Mo et je ne peux envoyer que 49 Mo ici. Voici le lien direct :`,
+    quotaUser: (n) => `Tu as utilisé tes ${n} liens du jour. Reviens demain 🙏`,
+    quotaGlobal: "Trop de charge en ce moment. Réessaie dans un moment.",
+    quotaLeft: (n) => `Il te reste ${n} liens aujourd'hui.`,
+    share: "Tu en veux un autre ? Envoie le lien 👇",
+    shareBtn: "📤 Partager le bot",
+    addGroup: "➕ Ajoute-moi à ton groupe",
+    sponsorTag: "Annonce",
+    langSet: "C'est noté, je te parle en français à partir de maintenant.",
+    stats: "Statistiques",
+    noStats: "Pas encore de statistiques.",
+    prayerAsk: "Envoie le nom d'une ville et je te donne les horaires de prière du jour.",
+    prayerNotFound: "Je n'ai pas trouvé cette ville. Essaie une autre orthographe.",
+    prayerErr: "Impossible d'obtenir les horaires maintenant. Réessaie bientôt.",
+    prayerHeader: (city, date) => `Horaires de prière à ${city}${date ? ' — ' + date : ''}`,
+    prayerFajr: "Fajr",
+    prayerDhuhr: "Dhuhr",
+    prayerAsr: "Asr",
+    prayerMaghrib: "Maghrib",
+    prayerIsha: "Isha",
+    prayerNext: (name, h, m) => `Suivante : ${name} dans ${h}h ${m}m`,
+    prayerNextShort: (name, m) => `Suivante : ${name} dans ${m}m`,
+    weatherAsk: "Envoie le nom d'une ville et je te donne la météo.",
+    weatherNotFound: "Je n'ai pas trouvé cette ville. Essaie un autre nom.",
+    weatherErr: "Le service météo ne répond pas. Réessaie bientôt.",
+    weatherTemp: "Temp",
+    weatherHum: "Humidité",
+    weatherWind: "Vent",
+    weatherHigh: "Max",
+    weatherLow: "Min",
+    qrAsk: "Envoie un texte ou un lien et je te fais un QR code.",
+    qrTooLong: "C'est trop long pour un QR code. Reste sous 400 caractères.",
+    qrBusy: "Le service QR est occupé. Réessaie dans un instant.",
+    tbAsk: "Appuie sur le bouton chaque fois que tu termines un tasbih.",
+    tbBtnAdd: "Compter +1",
+    tbBtnReset: "Remettre à zéro",
+    tbToday: (n) => `Aujourd'hui : ${n}`,
+    tbAll: (n) => `Total : ${n}`,
+    tbStreak: (n) => `🔥 ${n} jours de suite`,
+    tbMilestone: (n) => `MashaAllah, ${n} aujourd'hui 🤍`,
+    tbKeep: (n) => `${n} ✔️ continue`,
+    tbResetDone: "Remis à zéro. On repart 🤍",
+    tbDua: "Avant de commencer : demande la miséricorde pour le père du propriétaire du bot, Mohamed Khalil Ismail 🤍 et les bénédictions sur le Prophète ﷺ.",
+    zkAsk: "Envoie un mot ou une phrase et je te la rends avec des styles décoratifs à copier partout.",
+    zkPick: "Touche un style pour le recevoir seul :",
+    zkSafe: "Tous ces styles s'affichent dans Telegram et WhatsApp. Si un style apparaît en carrés vides sur un vieux téléphone, essaie le suivant.",
+    zkBtnOne: "Un seul style",
+    tbFirstText: "C'est un compteur de tasbih : appuie sur « Compter +1 » chaque fois et il garde ton total. J'ai compté le premier 👇",
+    tbAskRemind: "Je te le rappelle chaque jour ? Choisis une heure, et je ne t'écris pas si tu ne choisis pas.",
+    tbRemindSet: (hm) => `C'est noté, je te rappelle chaque jour à ${hm}.`,
+    tbRemindOff: "Pas de rappels. Écris /remind si tu changes d'avis.",
+    tbRemindPing: (n) => `🕌 Heure du tasbih
+Aujourd'hui : ${n}`,
+    tbHelp: "Comment je marche :\n\n1. Appuie sur « Compter +1 » chaque fois que tu termines un tasbih\n2. Le compteur se sauvegarde seul, ferme Telegram et il est toujours là\n3. « Remettre à zéro » repart pour la journée et garde ton total\n\nCommandes : /start /tasbih /reset /remind /lang /share",
+    noteArabic: "Le texte du dhikr est en arabe.",
+    adhBtn: "📖 Adhkar (en arabe)",
+    langAsk: "Choisis ta langue :",
+    remind6: "6 h",
+    remind12: "12 h",
+    remind20: "20 h",
+    remindOff: "Non merci",
+    zkGroups: { ar: "Arabe", latin: "Latin", sym: "Symboles", safe: "Sûr" },
+    adhMenu: "Choisis une section :",
+    adhPrev: "◀ Précédent",
+    adhNext: "Suivant ▶",
+    adhCounter: "🔢 Compteur",
+    adhSec: { morning: "Adhkar du matin", evening: "Adhkar du soir", sleep: "Adhkar du sommeil", prayer: "Adhkar après la prière" },
+  },
+  hi: {
+    name: "हिन्दी",
+    welcome: (first) => `नमस्ते${first ? ' ' + first : ''} 👋
+
+मुझे TikTok या X (Twitter) का कोई वीडियो लिंक भेजिए, मैं फ़ाइल यहीं वापस भेज दूँगा — बिना वॉटरमार्क, बिना झंझट।
+
+पूरी तरह मुफ़्त।`,
+    help: "मुझे कैसे इस्तेमाल करें:\n\n1. वीडियो का लिंक कॉपी करें\n2. यहाँ पेस्ट करें\n3. कुछ सेकंड में फ़ाइल वापस मिल जाएगी\n\nकाम करता है: TikTok, X/Twitter और कोई भी सीधा इमेज या वीडियो लिंक।\n\nकमांड: /start /help /lang /quota /share",
+    working: "⏳ आपकी फ़ाइल ला रहा हूँ...",
+    unsupported: "यह लिंक अभी सपोर्टेड नहीं है। मैं TikTok, X (Twitter) और सीधे लिंक संभालता हूँ।",
+    notALink: "मुझे TikTok या X का वीडियो लिंक भेजिए, मैं डाउनलोड कर दूँगा।",
+    ctReady: "हो गया। अब आप इस बॉट के मालिक हैं और यहाँ जो भी भेजा जाएगा वह आपको मिलेगा।",
+    ctStart: "अपना संदेश भेजिए। यह बॉट के मालिक तक आपके नाम और Telegram यूज़रनेम के साथ पहुँचेगा।",
+    ctOwner: (n) => `आप मालिक हैं। मिले संदेश: ${n}`,
+    ctHead: (who, body) => `नया संदेश
+से: ${who}
+
+${body}`,
+    ctThanks: "भेज दिया। आपका संदेश, नाम और Telegram यूज़रनेम बॉट के मालिक तक पहुँच गया।",
+    failed: "यह फ़ाइल नहीं ला सका। हो सकता है यह प्राइवेट हो, हटा दी गई हो, या प्लेटफ़ॉर्म ने मना कर दिया हो। दूसरा लिंक आज़माइए।",
+    tooBig: (mb) => `यह फ़ाइल ${mb} MB की है और मैं यहाँ 49 MB तक ही भेज सकता हूँ। यह सीधा लिंक है:`,
+    quotaUser: (n) => `आज के ${n} लिंक पूरे हो गए। कल फिर आइए 🙏`,
+    quotaGlobal: "अभी बहुत लोड है। थोड़ी देर बाद कोशिश कीजिए।",
+    quotaLeft: (n) => `आज ${n} लिंक बाकी हैं।`,
+    share: "एक और चाहिए? लिंक भेजिए 👇",
+    shareBtn: "📤 बॉट शेयर करें",
+    addGroup: "➕ मुझे अपने ग्रुप में जोड़िए",
+    sponsorTag: "विज्ञापन",
+    langSet: "ठीक है, अब मैं आपसे हिन्दी में बात करूँगा।",
+    stats: "आँकड़े",
+    noStats: "अभी कोई आँकड़े नहीं।",
+    prayerAsk: "किसी शहर का नाम भेजिए, मैं आज की नमाज़ के समय बता दूँगा।",
+    prayerNotFound: "यह शहर नहीं मिला। दूसरी स्पेलिंग आज़माइए।",
+    prayerErr: "अभी समय नहीं ला सका। थोड़ी देर बाद कोशिश कीजिए।",
+    prayerHeader: (city, date) => `${city} में नमाज़ के समय${date ? ' — ' + date : ''}`,
+    prayerFajr: "फ़ज्र",
+    prayerDhuhr: "ज़ुहर",
+    prayerAsr: "अस्र",
+    prayerMaghrib: "मग़रिब",
+    prayerIsha: "इशा",
+    prayerNext: (name, h, m) => `अगली: ${name}, ${h} घंटे ${m} मिनट में`,
+    prayerNextShort: (name, m) => `अगली: ${name}, ${m} मिनट में`,
+    weatherAsk: "किसी शहर का नाम भेजिए, मैं मौसम बता दूँगा।",
+    weatherNotFound: "यह शहर नहीं मिला। दूसरा नाम आज़माइए।",
+    weatherErr: "मौसम सेवा अभी जवाब नहीं दे रही। थोड़ी देर बाद कोशिश कीजिए।",
+    weatherTemp: "तापमान",
+    weatherHum: "नमी",
+    weatherWind: "हवा",
+    weatherHigh: "अधिकतम",
+    weatherLow: "न्यूनतम",
+    qrAsk: "कोई टेक्स्ट या लिंक भेजिए, मैं QR कोड बना दूँगा।",
+    qrTooLong: "QR कोड के लिए यह बहुत लंबा है। 400 अक्षरों से कम रखिए।",
+    qrBusy: "QR सेवा व्यस्त है। थोड़ी देर बाद कोशिश कीजिए।",
+    tbAsk: "हर तस्बीह पूरी होने पर बटन दबाइए।",
+    tbBtnAdd: "गिनती +1",
+    tbBtnReset: "रीसेट",
+    tbToday: (n) => `आज: ${n}`,
+    tbAll: (n) => `कुल: ${n}`,
+    tbStreak: (n) => `🔥 लगातार ${n} दिन`,
+    tbMilestone: (n) => `MashaAllah, आज ${n} 🤍`,
+    tbKeep: (n) => `${n} ✔️ जारी रखिए`,
+    tbResetDone: "रीसेट हो गया। फिर से शुरू 🤍",
+    tbDua: "शुरू करने से पहले: बॉट के मालिक के पिता, मोहम्मद खलील इस्माइल के लिए रहमत की दुआ कीजिए 🤍 और नबी ﷺ पर दरूद भेजिए।",
+    zkAsk: "कोई शब्द या वाक्य भेजिए, मैं उसे सजावटी अंदाज़ में लौटा दूँगा जिसे आप कहीं भी कॉपी कर सकते हैं।",
+    zkPick: "किसी स्टाइल पर टैप कीजिए, वह अकेला मिल जाएगा:",
+    zkSafe: "ये सभी स्टाइल Telegram और WhatsApp में दिखते हैं। पुराने फ़ोन पर अगर कोई स्टाइल खाली डिब्बे दिखे तो अगला आज़माइए।",
+    zkBtnOne: "सिर्फ़ एक स्टाइल",
+    tbFirstText: "यह तस्बीह काउंटर है: हर बार «गिनती +1» दबाइए और यह आपका कुल जोड़ता रहता है। मैंने पहली गिन ली 👇",
+    tbAskRemind: "क्या मैं रोज़ याद दिलाऊँ? एक समय चुनिए, वरना मैं संदेश नहीं भेजूँगा।",
+    tbRemindSet: (hm) => `ठीक है, मैं रोज़ ${hm} पर याद दिलाऊँगा।`,
+    tbRemindOff: "कोई रिमाइंडर नहीं। मन बदले तो /remind लिखिए।",
+    tbRemindPing: (n) => `🕌 तस्बीह का समय
+आज: ${n}`,
+    tbHelp: "मैं कैसे काम करता हूँ:\n\n1. हर तस्बीह पूरी होने पर «गिनती +1» दबाइए\n2. गिनती खुद से सेव होती है, Telegram बंद करके खोलिए तो भी वहीं मिलेगी\n3. «रीसेट» आज की गिनती शून्य से शुरू करता है और कुल जोड़ बना रहता है\n\nकमांड: /start /tasbih /reset /remind /lang /share",
+    noteArabic: "धिक्र का पाठ अरबी में है।",
+    adhBtn: "📖 अज़्कार (अरबी में)",
+    langAsk: "अपनी भाषा चुनिए:",
+    remind6: "सुबह 6",
+    remind12: "दोपहर 12",
+    remind20: "रात 8",
+    remindOff: "नहीं, धन्यवाद",
+    zkGroups: { ar: "अरबी", latin: "लैटिन", sym: "सिंबल", safe: "सुरक्षित" },
+    adhMenu: "कोई अनुभाग चुनिए:",
+    adhPrev: "◀ पिछला",
+    adhNext: "अगला ▶",
+    adhCounter: "🔢 काउंटर",
+    adhSec: { morning: "सुबह के अज़्कार", evening: "शाम के अज़्कार", sleep: "सोने के अज़्कार", prayer: "नमाज़ के बाद के अज़्कार" },
+  },
+  zh: {
+    name: "中文",
+    welcome: (first) => `你好${first ? ' ' + first : ''} 👋
+
+把 TikTok 或 X（推特）的视频链接发给我，我把文件直接发回这里，无水印，不啰嗦。
+
+完全免费。`,
+    help: "使用方法：\n\n1. 复制视频链接\n2. 粘贴到这里\n3. 几秒内把文件发回给你\n\n支持：TikTok、X/推特，以及任何图片或视频直链。\n\n命令：/start /help /lang /quota /share",
+    working: "⏳ 正在获取文件……",
+    unsupported: "这个链接还不支持。我支持 TikTok、X（推特）和直链。",
+    notALink: "把 TikTok 或 X 的视频链接发给我，我来下载。",
+    ctReady: "好了。你现在是这个机器人的主人，别人发来的消息都会到你这里。",
+    ctStart: "发送你的消息。它会连同你的 Telegram 名字和用户名一起送到机器人主人那里。",
+    ctOwner: (n) => `你是主人。已收到消息：${n}`,
+    ctHead: (who, body) => `新消息
+来自：${who}
+
+${body}`,
+    ctThanks: "已发送。你的消息、名字和 Telegram 用户名已经送到机器人主人那里。",
+    failed: "这个文件没取到。可能是私密的、已删除的，或者平台拒绝了请求。换一个链接试试。",
+    tooBig: (mb) => `这个文件有 ${mb} MB，这里最多只能发 49 MB。这是直链：`,
+    quotaUser: (n) => `今天的 ${n} 个链接已经用完了。明天再来 🙏`,
+    quotaGlobal: "现在负载很高，请稍后再试。",
+    quotaLeft: (n) => `今天还剩 ${n} 个链接。`,
+    share: "还要一个？把链接发来 👇",
+    shareBtn: "📤 分享这个机器人",
+    addGroup: "➕ 把我加到你的群",
+    sponsorTag: "广告",
+    langSet: "好的，从现在开始我用中文和你说话。",
+    stats: "统计",
+    noStats: "还没有统计。",
+    prayerAsk: "发一个城市名，我给你今天的礼拜时间。",
+    prayerNotFound: "没找到这个城市，换个写法试试。",
+    prayerErr: "现在取不到时间，请稍后再试。",
+    prayerHeader: (city, date) => `${city} 的礼拜时间${date ? ' — ' + date : ''}`,
+    prayerFajr: "晨礼",
+    prayerDhuhr: "晌礼",
+    prayerAsr: "晡礼",
+    prayerMaghrib: "昏礼",
+    prayerIsha: "宵礼",
+    prayerNext: (name, h, m) => `下一番：${name}，还有 ${h} 小时 ${m} 分`,
+    prayerNextShort: (name, m) => `下一番：${name}，还有 ${m} 分`,
+    weatherAsk: "发一个城市名，我告诉你天气。",
+    weatherNotFound: "没找到这个城市，换个名字试试。",
+    weatherErr: "天气服务暂时没回应，请稍后再试。",
+    weatherTemp: "气温",
+    weatherHum: "湿度",
+    weatherWind: "风",
+    weatherHigh: "最高",
+    weatherLow: "最低",
+    qrAsk: "发任意文字或链接，我给你做一个二维码。",
+    qrTooLong: "这对二维码来说太长了，请控制在 400 个字符以内。",
+    qrBusy: "二维码服务忙，请稍后再试。",
+    tbAsk: "每念完一遍赞念，就按一次按钮。",
+    tbBtnAdd: "计数 +1",
+    tbBtnReset: "清零",
+    tbToday: (n) => `今天：${n}`,
+    tbAll: (n) => `累计：${n}`,
+    tbStreak: (n) => `🔥 连续 ${n} 天`,
+    tbMilestone: (n) => `MashaAllah，今天 ${n} 🤍`,
+    tbKeep: (n) => `${n} ✔️ 继续`,
+    tbResetDone: "已清零，重新开始 🤍",
+    tbDua: "开始之前：请为机器人主人的父亲 Mohamed Khalil Ismail 祈求慈悯 🤍，并祝福先知 ﷺ。",
+    zkAsk: "发一个词或一句话，我用各种花样样式回给你，随便复制到哪里都行。",
+    zkPick: "点一个样式，单独给你：",
+    zkSafe: "这些样式在 Telegram 和 WhatsApp 里都能显示。如果老手机上某个样式显示成方框，试下一个。",
+    zkBtnOne: "只要一个样式",
+    tbFirstText: "这是一个赞念计数器：每按一次「计数 +1」就记一次，总数会一直保存。第一遍我已经帮你记上了 👇",
+    tbAskRemind: "要我每天提醒你吗？选一个时间；你不选我就不发消息。",
+    tbRemindSet: (hm) => `好，我每天 ${hm} 提醒你。`,
+    tbRemindOff: "不提醒。改变主意就发 /remind。",
+    tbRemindPing: (n) => `🕌 赞念时间
+今天：${n}`,
+    tbHelp: "我的用法：\n\n1. 每念完一遍赞念，按一次「计数 +1」\n2. 计数自动保存，关掉 Telegram 再打开还在\n3. 「清零」把今天的计数归零，累计总数保留\n\n命令：/start /tasbih /reset /remind /lang /share",
+    noteArabic: "赞念原文为阿拉伯语。",
+    adhBtn: "📖 赞念（阿拉伯语）",
+    langAsk: "选择你的语言：",
+    remind6: "早上 6 点",
+    remind12: "中午 12 点",
+    remind20: "晚上 8 点",
+    remindOff: "不用了",
+    zkGroups: { ar: "阿拉伯", latin: "拉丁", sym: "符号", safe: "安全" },
+    adhMenu: "选择一个分类：",
+    adhPrev: "◀ 上一个",
+    adhNext: "下一个 ▶",
+    adhCounter: "🔢 计数器",
+    adhSec: { morning: "晨间赞念", evening: "晚间赞念", sleep: "睡前赞念", prayer: "礼拜后赞念" },
+  },
+
+};
+const LANGS = [
+  { code: 'ar', label: '\u0627\u0644\u0639\u0631\u0628\u064a\u0629' },
+  { code: 'en', label: 'English' },
+  { code: 'es', label: 'Espa\u00f1ol' },
+  { code: 'fr', label: 'Fran\u00e7ais' },
+  { code: 'hi', label: '\u0939\u093f\u0928\u094d\u0926\u0940' },
+  { code: 'zh', label: '\u4e2d\u6587' },
+];
+
+// A language is offered only when every screen of that bot is translated and tested.
+const KIND_LANGS = {
+  tasbih: ['ar', 'en', 'es', 'fr', 'hi', 'zh'],
+};
+const DEFAULT_LANGS = ['ar', 'en'];
+
+function langsFor(kind) { return KIND_LANGS[kind] || DEFAULT_LANGS; }
+function langOk(kind, code) { return langsFor(kind).indexOf(code) >= 0; }
+function t(lang) { return L[lang] || L.en; }
+
+function langKb(kind) {
+  const codes = langsFor(kind);
+  const rows = [];
+  for (let i = 0; i < codes.length; i += 2) {
+    const row = [{ text: L[codes[i]].name, callback_data: 'lg:' + codes[i] }];
+    if (codes[i + 1]) row.push({ text: L[codes[i + 1]].name, callback_data: 'lg:' + codes[i + 1] });
+    rows.push(row);
+  }
+  return { inline_keyboard: rows };
+}
+
+/* ---------------- link detection ---------------- */
+const URL_RE = /https?:\/\/[^\s<>"']+/i;
+
+function detect(text) {
+  const m = (text || '').match(URL_RE);
+  if (!m) return null;
+  const raw = m[0].replace(/[).,،]+$/, '');
+  let u;
+  try { u = new URL(raw); } catch (e) { return null; }
+  const host = u.hostname.replace(/^www\./, '').toLowerCase();
+  const platform =
+    /(^|\.)tiktok\.com$/.test(host) ? 'tiktok' :
+    /(^|\.)(twitter|x)\.com$/.test(host) ? 'x' :
+    /(^|\.)instagram\.com$/.test(host) ? 'instagram' :
+    /(^|\.)youtube\.com$|(^|\.)youtu\.be$/.test(host) ? 'youtube' :
+    /(^|\.)facebook\.com$|(^|\.)fb\.watch$/.test(host) ? 'facebook' :
+    /(^|\.)pinterest\./.test(host) ? 'pinterest' :
+    /(^|\.)reddit\.com$/.test(host) ? 'reddit' :
+    'direct';
+  return { platform, url: u.toString(), host };
+}
+
+/* ---------------- resolvers ---------------- */
+// Every resolver returns {kind, url, title, author, size, thumb} or throws.
+
+async function getText(url, extraHeaders = {}, signal) {
+  const r = await fetch(url, {
+    headers: { 'user-agent': UA, 'accept-language': 'en-US,en;q=0.9,ar;q=0.8', ...extraHeaders },
+    redirect: 'follow',
+    signal,
+  });
+  if (!r.ok) throw new Error(`http ${r.status}`);
+  return await r.text();
+}
+
+function pickTikTokVideo(data) {
+  const scope = data?.__DEFAULT_SCOPE__ || {};
+  const detail = scope['webapp.video-detail'] || {};
+  const item = detail?.itemInfo?.itemStruct;
+  if (!item) return null;
+  const v = item.video || {};
+  let best = v.playAddr || v.downloadAddr;
+  const list = (v.bitrateInfo || []).map(b => b?.PlayAddr?.UrlList?.[0]).filter(Boolean);
+  if (list.length) best = list[0] || best;
+  return {
+    kind: 'video',
+    url: best,
+    title: (item.desc || '').slice(0, 400),
+    author: item.author?.nickname || item.author?.uniqueId || '',
+    thumb: v.cover || v.originCover || null,
+  };
+}
+
+/* ---- tiktok resolver chain: page first, then two public resolvers in parallel ---- */
+const TIKTOK_TIMEOUT_MS = 8000;
+const MIN_MEDIA_BYTES = 10000;
+
+async function withTimeout(fn, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try {
+    return await fn(ctrl.signal);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+// A URL only counts if it really serves video bytes: right type, sane size.
+async function probeMedia(url) {
+  const hdr = { 'user-agent': UA, referer: 'https://www.tiktok.com/' };
+  try {
+    const r = await fetch(url, { method: 'HEAD', headers: hdr });
+    if (r.ok) {
+      const ct = r.headers.get('content-type') || '';
+      const len = Number(r.headers.get('content-length') || 0);
+      if (ct.startsWith('video/') && (!len || len >= MIN_MEDIA_BYTES)) return true;
+    }
+  } catch (e) { /* fall through to ranged GET */ }
+  try {
+    const r = await fetch(url, { headers: { ...hdr, range: 'bytes=0-2047' } });
+    if (!(r.ok || r.status === 206)) return false;
+    const ct = r.headers.get('content-type') || '';
+    const cr = r.headers.get('content-range') || '';
+    const total = Number((cr.match(/\/(\d+)/) || [])[1] || 0);
+    if (!ct.startsWith('video/')) return false;
+    if (total && total < MIN_MEDIA_BYTES) return false;
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+async function strategyPage(url, signal) {
+  const html = await getText(url, {}, signal);
+  const marker = 'id="__UNIVERSAL_DATA_FOR_REHYDRATION__"';
+  const i = html.indexOf(marker);
+  if (i > -1) {
+    const start = html.indexOf('>', i) + 1;
+    const end = html.indexOf('</script>', start);
+    try {
+      const data = JSON.parse(html.slice(start, end));
+      const code = data?.__DEFAULT_SCOPE__?.['webapp.video-detail']?.statusCode;
+      if (code && Number(code) !== 0) throw new Error('video_unavailable_' + code);
+      const media = pickTikTokVideo(data);
+      if (media && media.url) return media;
+    } catch (e) {
+      if (String(e && e.message).startsWith('video_unavailable')) throw e;
+    }
+  }
+  const m = html.match(/"playAddr":"(https:[^"]+)"/) || html.match(/"downloadAddr":"(https:[^"]+)"/);
+  if (!m) throw new Error('no_media_in_page');
+  return { kind: 'video', url: m[1].replace(/\\u002F/g, '/').replace(/\\\//g, '/'), title: '', author: '' };
+}
+
+async function strategyTikwm(url, signal) {
+  const r = await fetch('https://tikwm.com/api/?url=' + encodeURIComponent(url), { headers: { 'user-agent': UA }, signal });
+  if (!r.ok) throw new Error('http_' + r.status);
+  const j = await r.json();
+  if (j.code !== 0 || !j.data) throw new Error('bad_payload');
+  const d = j.data;
+  const media = d.hdplay || d.play || d.wmplay;
+  if (!media) throw new Error('no_media');
+  return { kind: 'video', url: media, title: (d.title || '').slice(0, 400), author: d.author?.nickname || '', thumb: d.cover || null };
+}
+
+async function strategyTikmate(url, signal) {
+  const r = await fetch('https://api.tikmate.app/api/lookup', {
+    method: 'POST',
+    headers: { 'user-agent': UA, 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ url }).toString(),
+    signal,
+  });
+  if (!r.ok) throw new Error('http_' + r.status);
+  const j = await r.json();
+  if (!j.success || !j.token || !j.id) throw new Error('bad_payload');
+  return {
+    kind: 'video',
+    url: `https://tikmate.app/download/${j.token}/${j.id}.mp4`,
+    title: (j.desc || '').slice(0, 400),
+    author: j.author_name || '',
+    thumb: j.cover || null,
+  };
+}
+
+// ---- TikTok URL hygiene -------------------------------------------------
+// Only a canonical public video URL ever reaches a resolver. Short share links
+// are resolved here, to TikTok itself, and reduced to /@user/video/<id>.
+// Every query parameter (share tokens, tracking, account ids) is dropped.
+const TIKTOK_VIDEO_PATH = /^\/@([A-Za-z0-9._]{1,64})\/video\/(\d{6,25})\/?$/;
+
+async function canonicalTikTokUrl(raw, signal) {
+  let u;
+  try { u = new URL(String(raw || '').trim()); } catch (e) { return null; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  let host = u.hostname.replace(/^www\./, '').toLowerCase();
+  const shortHost = host === 'vm.tiktok.com' || host === 'vt.tiktok.com';
+  if (shortHost) {
+    // A short share link is resolved once, to TikTok itself, and only the
+    // canonical video URL is kept from the answer.
+    try {
+      const r = await fetch(u.toString(), { method: 'GET', redirect: 'follow', headers: { 'user-agent': UA }, signal });
+      try { if (r.body && r.body.cancel) await r.body.cancel(); } catch (e) { /* ignore */ }
+      u = new URL(r.url);
+      host = u.hostname.replace(/^www\./, '').toLowerCase();
+    } catch (e) { return null; }
+  }
+  if (host !== 'tiktok.com' && host !== 'm.tiktok.com') return null;
+  const m = u.pathname.match(TIKTOK_VIDEO_PATH);
+  if (!m) return null;
+  return { url: 'https://www.tiktok.com/@' + m[1] + '/video/' + m[2], user: m[1], id: m[2] };
+}
+
+async function resolveTikTok(rawUrl) {
+  const clean = await canonicalTikTokUrl(rawUrl);
+  if (!clean) throw new Error('tiktok_url_not_public');
+  const url = clean.url;   // canonical, query-free: the only form sent anywhere
+  const failures = [];
+
+  try {
+    const media = await withTimeout((signal) => strategyPage(url, signal), TIKTOK_TIMEOUT_MS);
+    if (media && media.url && (await withTimeout(() => probeMedia(media.url), TIKTOK_TIMEOUT_MS))) {
+      return { ...media, via: 'page' };
+    }
+    failures.push('page:not_playable');
+  } catch (e) {
+    const msg = String((e && e.message) || e);
+    if (msg.startsWith('video_unavailable')) throw e;   // dead or private: no resolver will fix it
+    failures.push('page:' + msg.slice(0, 30));
+  }
+
+  const racers = [
+    { name: 'tikwm', run: strategyTikwm },
+    { name: 'tikmate', run: strategyTikmate },
+  ].map(async (r) => {
+    const media = await withTimeout((signal) => r.run(url, signal), TIKTOK_TIMEOUT_MS);
+    if (!media || !media.url) throw new Error('no_url');
+    if (!(await withTimeout(() => probeMedia(media.url), TIKTOK_TIMEOUT_MS))) throw new Error('not_playable');
+    return { ...media, via: r.name };
+  });
+
+  const settled = await Promise.allSettled(racers);
+  for (const r of settled) if (r.status === 'fulfilled') return r.value;
+  settled.forEach((r, i) => failures.push(racers[i] ? 'x' : 'x'));
+  failures.push('tikwm:' + String(settled[0].reason && settled[0].reason.message || 'fail').slice(0, 30));
+  failures.push('tikmate:' + String(settled[1].reason && settled[1].reason.message || 'fail').slice(0, 30));
+  throw new Error('tiktok_all_failed(' + failures.join(',') + ')');
+}
+
+async function resolveX(url) {
+  const m = url.match(/status(?:es)?\/(\d+)/);
+  if (!m) throw new Error('x_no_id');
+  const id = m[1];
+  const raw = await getText(`https://cdn.syndication.twimg.com/tweet-result?id=${id}&lang=en&token=a`);
+  let data;
+  try { data = JSON.parse(raw); } catch (e) { throw new Error('x_bad_json'); }
+  const media = (data.mediaDetails || [])[0];
+  if (!media) throw new Error('x_no_media');
+  if (media.type === 'video' || media.type === 'animated_gif') {
+    const variants = (media.video_info?.variants || [])
+      .filter(v => v.content_type === 'video/mp4' && v.url)
+      .sort((a, b) => (b.bitrate || 0) - (a.bitrate || 0));
+    if (!variants.length) throw new Error('x_no_video');
+    return { kind: 'video', url: variants[0].url, title: (data.text || '').slice(0, 400), author: data.user?.name || '', thumb: media.media_url_https || null, referer: 'https://x.com/' };
+  }
+  return { kind: 'image', url: media.media_url_https, title: (data.text || '').slice(0, 400), author: data.user?.name || '', referer: 'https://x.com/' };
+}
+
+async function resolveDirect(url) {
+  let head;
+  try {
+    head = await fetch(url, { method: 'HEAD', headers: { 'user-agent': UA }, redirect: 'follow' });
+  } catch (e) { head = null; }
+  const ctype = (head && head.headers.get('content-type')) || '';
+  const len = Number((head && head.headers.get('content-length')) || 0);
+  if (ctype.startsWith('video/')) return { kind: 'video', url, size: len || null, title: '' };
+  if (ctype.startsWith('image/')) return { kind: 'image', url, size: len || null, title: '' };
+  if (ctype.startsWith('audio/')) return { kind: 'audio', url, size: len || null, title: '' };
+  throw new Error('direct_unsupported');
+}
+
+async function resolveLink(found) {
+  switch (found.platform) {
+    case 'tiktok': return await resolveTikTok(found.url);
+    case 'x': return await resolveX(found.url);
+    case 'direct': return await resolveDirect(found.url);
+    default: throw new Error('unsupported_platform');
+  }
+}
+
+async function mediaSize(url) {
+  try {
+    const r = await fetch(url, { method: 'HEAD', headers: { 'user-agent': UA } });
+    const n = Number(r.headers.get('content-length') || 0);
+    return n || null;
+  } catch (e) { return null; }
+}
+
+/* ---------------- sending ---------------- */
+async function sendText(env, chatId, text, keyboard) {
+  const body = { chat_id: chatId, text: text.slice(0, 4000), disable_web_page_preview: true };
+  if (keyboard) body.reply_markup = keyboard;
+  return tg(env, 'sendMessage', body);
+}
+
+function shareKeyboard(env, lang, botUsername, shareText) {
+  const S = t(lang);
+  const rows = [];
+  if (botUsername) {
+    const text = shareText || welcomeFor(lang, env.BOT_KIND || 'saver');
+    rows.push([{ text: S.shareBtn, url: `https://t.me/share/url?url=${encodeURIComponent('https://t.me/' + botUsername)}&text=${encodeURIComponent(text)}` }]);
+    rows.push([{ text: S.addGroup, url: `https://t.me/${botUsername}?startgroup=true` }]);
+  }
+  return rows.length ? { inline_keyboard: rows } : null;
+}
+
+function sponsorKeyboard(env, sponsor) {
+  if (!sponsor || !sponsor.url) return null;
+  return { inline_keyboard: [[{ text: sponsor.btn || '↗', url: sponsor.url }]] };
+}
+
+async function loadSponsor(env, lang) {
+  const on = await getConfig(env, 'sponsor_on', '0');
+  if (on !== '1') return null;
+  const text = await getConfig(env, 'sponsor_' + lang, '');
+  if (!text) return null;
+  return {
+    text,
+    url: await getConfig(env, 'sponsor_url', ''),
+    btn: await getConfig(env, 'sponsor_btn_' + lang, lang === 'ar' ? 'اعرف أكتر' : 'Learn more'),
+    every: Number(await getConfig(env, 'sponsor_every', '5')) || 5,
+  };
+}
+
+async function maybeSponsor(env, lang, downloads) {
+  const sponsor = await loadSponsor(env, lang);
+  if (!sponsor) return null;
+  if (downloads % sponsor.every !== 0) return null;
+  await bump(env, 'sponsor_impr');
+  return sponsor;
+}
+
+// A per-chat sponsor fills the welcome slot only, for chats that belong to a partner channel.
+// The 100 milestone always stays with the owner's own channel.
+async function chatSponsor(env, chatId, lang) {
+  const row = await q1(env, 'SELECT text_ar, text_en, url, btn_ar, btn_en FROM chat_sponsor WHERE chat_id = ?', String(chatId));
+  if (!row || !row.url) return null;
+  const text = lang === 'en' ? (row.text_en || row.text_ar) : (row.text_ar || row.text_en);
+  if (!text) return null;
+  const btn = lang === 'en' ? (row.btn_en || row.btn_ar) : (row.btn_ar || row.btn_en);
+  await bump(env, 'sponsor_impr');
+  return {
+    text: `${t(lang).sponsorTag}: ${text}`,
+    kb: { inline_keyboard: [[{ text: btn || (lang === 'en' ? 'Join' : 'اشترك'), url: row.url }]] },
+  };
+}
+
+// The dhikr counter shows the sponsor twice at most: on the welcome and every 100 counts.
+// Never between taps, so the counter itself never reads as an ad.
+async function sponsorLine(env, lang) {
+  const sp = await loadSponsor(env, lang);
+  if (!sp || !sp.url) return null;
+  await bump(env, 'sponsor_impr');
+  return { text: `${t(lang).sponsorTag}: ${sp.text}`, kb: sponsorKeyboard(env, sp) };
+}
+
+async function uploadToTelegram(env, chatId, media, lang) {
+  const S = t(lang);
+  const referer = media.referer || 'https://www.tiktok.com/';
+  const head = await fetch(media.url, { headers: { 'user-agent': UA, referer } });
+  if (!head.ok) throw new Error('media_http_' + head.status);
+  const len = Number(head.headers.get('content-length') || media.size || 0);
+  if (len && len > MAX_UPLOAD) {
+    await sendText(env, chatId, `${S.tooBig((len / 1048576).toFixed(1))}\n${media.url}`);
+    return { sent: false, big: true, via: media.via || 'direct' };
+  }
+  const ctype = (head.headers.get('content-type') || '').toLowerCase();
+  if (ctype && !/^(video|image|audio|application\/octet-stream)/.test(ctype)) throw new Error('bad_media_type_' + ctype.slice(0, 30));
+  const buf = await head.arrayBuffer();
+  if (buf.byteLength < 5000) throw new Error('media_too_small_' + buf.byteLength);
+  if (buf.byteLength > MAX_UPLOAD) {
+    await sendText(env, chatId, `${S.tooBig((buf.byteLength / 1048576).toFixed(1))}\n${media.url}`);
+    return { sent: false, big: true, via: media.via || 'direct' };
+  }
+  const esc = (x) => String(x || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const caption = esc([media.title, media.author ? '— ' + media.author : ''].filter(Boolean).join(' ')).slice(0, 900);
+  const form = new FormData();
+  form.append('chat_id', String(chatId));
+  const blob = new Blob([buf], { type: media.kind === 'image' ? 'image/jpeg' : media.kind === 'audio' ? 'audio/mpeg' : 'video/mp4' });
+  let method = 'sendVideo';
+  let field = 'video';
+  if (media.kind === 'image') { method = 'sendPhoto'; field = 'photo'; }
+  if (media.kind === 'audio') { method = 'sendAudio'; field = 'audio'; }
+  form.append(field, blob, media.kind === 'image' ? 'photo.jpg' : media.kind === 'audio' ? 'audio.mp3' : 'video.mp4');
+  if (caption) { form.append('caption', caption); form.append('parse_mode', 'HTML'); }
+  if (media.kind === 'video') form.append('supports_streaming', 'true');
+  let res = await tgForm(env, method, form);
+  if (!res.ok) {
+    // fall back to a plain document so the user still gets the file
+    const form2 = new FormData();
+    form2.append('chat_id', String(chatId));
+    form2.append('document', blob, 'file.mp4');
+    if (caption) form2.append('caption', caption.slice(0, 900));
+    res = await tgForm(env, 'sendDocument', form2);
+  }
+  return { sent: !!res.ok, big: false, via: media.via || 'direct' };
+}
+
+
+/* ---------------- azkar data (inlined at build) ---------------- */
+const AZKAR = {"am":[{"ar":"أَعُوذُ بِاللَّهِ مِنَ الشَّيطَانِ الرَّجِيمِ ﴿اللَّهُ لاَ إِلَهَ إِلاَّ هُوَ الْحَيُّ الْقَيُّومُ لاَ تَأْخُذُهُ سِنَةٌ وَلاَ نَوْمٌ لَّهُ مَا فِي السَّمَوَاتِ وَمَا فِي الأَرْضِ مَن ذَا الَّذِي يَشْفَعُ عِنْدَهُ إِلاَّ بِإِذْنِهِ يَعْلَمُ مَا بَيْنَ أَيْدِيهِمْ وَمَا خَلْفَهُمْ وَلاَ يُحِيطُونَ بِشَيْءٍ مِّنْ عِلْمِهِ إِلاَّ بِمَا شَاء وَسِعَ كُرْسِيُّهُ السَّمَوَاتِ وَالْأَرْضَ وَلاَ يَؤُودُهُ حِفْظُهُمَا وَهُوَ الْعَلِيُّ الْعَظِيمُ﴾.","en":"Allah - there is no deity except Him, the Ever-Living, the Sustainer of [all] existence. Neither drowsiness overtakes Him nor sleep. To Him belongs whatever is in the heavens and whatever is on the earth. Who is it that can intercede with Him except by His permission? He knows what is [presently] before them and what will be after them, and they encompass not a thing of His knowledge except for what He wills. His Kursi extends over the heavens and the earth, and their preservation tires Him not. And He is the Most High, the Most Great.","count":1},{"ar":"بسم الله الرحمن الرحيم ﴿قُلْ هُوَ اللَّهُ أَحَدٌ* اللَّهُ الصَّمَدُ* لَمْ يَلِدْ وَلَمْ يُولَدْ* وَلَمْ يَكُن لَّهُ كُفُواً أَحَدٌ﴾.  بسم الله الرحمن الرحيم ﴿قُلْ أَعُوذُ بِرَبِّ الْفَلَقِ* مِن شَرِّ مَا خَلَقَ* وَمِن شَرِّ غَاسِقٍ إِذَا وَقَبَ* وَمِن شَرِّ النَّفَّاثَاتِ فِي الْعُقَدِ* وَمِن شَرِّ حَاسِدٍ إِذَا حَسَدَ﴾.  بسم الله الرحمن الرحيم ﴿قُلْ أَعُوذُ بِرَبِّ النَّاسِ* مَلِكِ النَّاسِ* إِلَهِ النَّاسِ* مِن شَرِّ الْوَسْوَاسِ الْخَنَّاسِ* الَّذِي يُوَسْوِسُ فِي صُدُورِ النَّاسِ* مِنَ الْجِنَّةِ وَ النَّاسِ﴾ (ثلاثَ مرَّاتٍ).","en":"([Soorah al-Ikhlaas (112)]( 1 )   Say, He is Allah, [who is] One,( 2 )   Allah, the Eternal Refuge.( 3 )   He neither begets nor is born,( 4 )   Nor is there to Him any equivalent.)([Soorah al-Falaq (113)] ( 1 )   Say, I seek refuge in the Lord of daybreak( 2 )   From the evil of that which He created( 3 )   And from the evil of darkness when it settles( 4 )   And from the evil of the blowers in knots( 5 )   And from the evil of an envier when he envies. )([Soorah an-Naas (114)])( 1 )   Say, I seek refuge in the Lord of mankind,( 2 )   The Sovereign of mankind.( 3 )   The God of mankind,( 4 )   From the evil of the retreating whisperer -( 5 )   Who whispers [evil] into the breasts of mankind -( 6 )   From among the jinn and mankind.","count":3},{"ar":"((أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ ، وَالْحَمْدُ لِلَّهِ، لاَ إِلَهَ إلاَّ اللَّهُ وَحْدَهُ لاَ شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ، رَبِّ أَسْأَلُكَ خَيْرَ مَا فِي هَذَا الْيَوْمِ وَخَيرَ مَا بَعْدَهُ ، وَأَعُوذُ بِكَ مِنْ شَرِّ مَا فِي  هَذَا الْيَوْمِ وَشَرِّ مَا بَعْدَهُ، رَبِّ أَعُوذُ بِكَ مِنَ الْكَسَلِ وَسُوءِ الْكِبَرِ، رَبِّ أَعُوذُ بِكَ مِنْ عَذَابٍ فِي النَّارِ وَعَذَابٍ فِي الْقَبْرِ)). [ وإذا أمسى قال: أمسينا وأمسى الملك للَّه] [وإذا أمسى قال: رب أسألك خير ما في هذه الليلة، وخير ما بعدها، وأعوذ بك من شر ما في هذه الليلة، وشر ما بعدها.]","en":"‘We have reached the morning and at this very time unto Allaah, belongs all sovereignty , and all praise is for Allaah. None has the right to be worshipped except Allaah, alone, without any partner, to Him belong all sovereignty and praise and He is over all things omnipotent. My Lord, I ask You for the good of this day and the good of what follows it and I take refuge in You from the evil of this day and the evil of what follows it . My Lord, I take refuge in You from laziness and senility. My Lord, I take refuge in You from torment in the Fire and punishment in the grave.’","count":1},{"ar":"((اللَّهُمَّ بِكَ أَصْبَحْنَا، وَبِكَ أَمْسَيْنَا ، وَبِكَ نَحْيَا، وَبِكَ نَمُوتُ وَإِلَيْكَ النُّشُورُ)). [وإذا أمسى قال: اللَّهم بك أمسينا، وبك أصبحنا، وبك نحيا، وبك نموت، وإليك المصير.]","en":"(O Allah, by your leave we have reached the morning and by Your leave we have reached the evening, by Your leave we live and die and unto You is our resurrection.)[In the evening:](O Allah, by Your leave we have reached the evening and by Your leave we have reached the morning, by Your leave we live and die and unto You is our return.)","count":1},{"ar":"((اللَّهُمَّ أَنْتَ رَبِّي لَا إِلَهَ إِلاَّ أَنْتَ، خَلَقْتَنِي وَأَنَا عَبْدُكَ، وَأَنَا عَلَى عَهْدِكَ وَوَعْدِكَ مَا اسْتَطَعْتُ، أَعُوذُ بِكَ مِنْ شَرِّ مَا صَنَعْتُ، أَبُوءُ لَكَ بِنِعْمَتِكَ عَلَيَّ، وَأَبُوءُ بِذَنْبِي فَاغْفِرْ لِي فَإِنَّهُ لاَ يَغْفِرُ الذُّنوبَ إِلاَّ أَنْتَ)).","en":"(O Allah, You are my Lord, none has the right to be worshipped except You, You created me and I am Your servant and I abide to Your covenant and promise as best I can, I take refuge in You from the evil of which I have committed.  I acknowledge Your favour upon me and I acknowledge my sin, so forgive me, for verily none can forgive sin except You.)","count":1},{"ar":"((اللَّهُمَّ إِنِّي أَصْبَحْتُ أُشْهِدُكَ، وَأُشْهِدُ حَمَلَةَ عَرْشِكَ، وَمَلاَئِكَتِكَ، وَجَمِيعَ خَلْقِكَ، أَنَّكَ أَنْتَ اللَّهُ لَا إِلَهَ إِلاَّ أَنْتَ وَحْدَكَ لاَ شَرِيكَ لَكَ، وَأَنَّ مُحَمَّداً عَبْدُكَ وَرَسُولُكَ)) (أربعَ مَرَّاتٍ).[ وإذا أمسى قال: اللَّهم إني أمسيت...]","en":"(O Allah, verily I have reached the morning and call on You, the bearers of Your throne, Your angles, and all of Your creation to witness that You are Allah, none has the right to be worshipped except You, alone, without partner and that Muhammad is Your Servant and Messenger.) (four times in the morning & evening)(Note: for the evening, one reads (amsaytu) instead of (asbahtu).)","count":4},{"ar":"((اللَّهُمَّ مَا أَصْبَحَ بِي مِنْ نِعْمَةٍ أَوْ بِأَحَدٍ مِنْ خَلْقِكَ فَمِنْكَ وَحْدَكَ لاَ شَرِيكَ لَكَ، فَلَكَ الْحَمْدُ وَلَكَ الشُّكْرُ)). [وإذا أمسى قال: اللَّهم ما أمسى بي...]","en":"(O Allah, what blessing I or any of Your creation have risen upon, is from You alone, without partner, so for You is all praise and unto You all thanks.)(…whoever says this in the morning has indeed offered his day’s thanks and whoever says this in the evening has indeed offered his night’s thanks.)(Note: for the evening, one reads (amsa) instead of (asbaha).)","count":1},{"ar":"((اللَّهُمَّ عَافِنِي فِي بَدَنِي، اللَّهُمَّ عَافِنِي فِي سَمْعِي، اللَّهُمَّ عَافِنِي فِي بَصَرِي، لاَ إِلَهَ إِلاَّ أَنْتَ. اللَّهُمَّ  إِنِّي أَعُوذُ بِكَ مِنَ الْكُفْرِ، وَالفَقْرِ، وَأَعُوذُ بِكَ مِنْ عَذَابِ القَبْرِ، لاَ إِلَهَ إِلاَّ أَنْتَ)) (ثلاثَ مرَّاتٍ).","en":"(O Allah, grant my body health, O Allah, grant my hearing health, O Allah, grant my sight health.  None has the right to be worshipped except You.)(three times) (O Allah, I take refuge with You from disbelief and poverty, and I take refuge with You from the punishment of the grave.  None has the right to be worshipped except You. (three times))","count":3},{"ar":"((حَسْبِيَ اللَّهُ لاَ إِلَهَ إِلاَّ هُوَ عَلَيهِ تَوَكَّلتُ وَهُوَ رَبُّ الْعَرْشِ الْعَظِيمِ)) (سَبْعَ مَرّاتٍ).","en":"Allah is Sufficient for me, none has the right to be worshipped except Him, upon Him I rely and He is Lord of the exalted throne.’ (Recite seven times in Arabic.)","count":1},{"ar":"((اللَّهُمَّ إِنِّي أَسْأَلُكَ الْعَفْوَ وَالْعَافِيَةَ فِي الدُّنْيَا وَالآخِرَةِ، اللَّهُمَّ إِنِّي أَسْأَلُكَ الْعَفْوَ وَالْعَافِيَةَ: فِي دِينِي وَدُنْيَايَ وَأَهْلِي، وَمَالِي، اللَّهُمَّ اسْتُرْ عَوْرَاتِي، وَآمِنْ رَوْعَاتِي، اللَّهُمَّ احْفَظْنِي مِنْ بَينِ يَدَيَّ، وَمِنْ خَلْفِي، وَعَنْ يَمِينِي، وَعَنْ شِمَالِي، وَمِنْ فَوْقِي، وَأَعُوذُ بِعَظَمَتِكَ أَنْ أُغْتَالَ مِنْ تَحْتِي)).","en":"O Allah, I ask You for pardon and well-being in this life and the next. O Allah, I ask You for pardon and well-being in my religious and worldly affairs, and my family and my wealth. O Allah, veil my weaknesses and set at ease my dismay. O Allah, preserve me from the front and from behind and on my right and on my left and from above, and I take refuge with You lest I be swallowed up by the earth.","count":1},{"ar":"((اللَّهُمَّ عَالِمَ الغَيْبِ وَالشَّهَادَةِ فَاطِرَ السَّمَوَاتِ وَالْأَرْضِ، رَبَّ كُلِّ شَيْءٍ وَمَلِيكَهُ، أَشْهَدُ أَنْ لاَ إِلَهَ إِلاَّ أَنْتَ، أَعُوذُ بِكَ مِنْ شَرِّ نَفْسِي، وَمِنْ شَرِّ الشَّيْطانِ وَشَرَكِهِ، وَأَنْ أَقْتَرِفَ عَلَى  نَفْسِي سُوءاً، أَوْ أَجُرَّهُ إِلَى مُسْلِمٍ)).","en":"(O Allah, Knower of the unseen and the seen, Creator of the heavens and the Earth, Lord and Sovereign of all things, I bear witness that none has the right to be worshipped except You. I take refuge in You from the evil of my soul and from the evil and shirk of the devil, and from committing wrong against my soul or bringing such upon another Muslim.)(shirk: to associate others with Allah in those things which are specific to Him.  This can occur in (1) belief, e.g. to believe that other than Allah has the power to benefit or harm, (2) speech, e.g. to swear by other than Allah and (3) action, e.g. to bow or prostrate to other than Allah.)","count":1},{"ar":"((بِسْمِ اللَّهِ الَّذِي لاَ يَضُرُّ مَعَ اسْمِهِ شَيْءٌ فِي الْأَرْضِ وَلاَ فِي السّمَاءِ وَهُوَ السَّمِيعُ الْعَلِيمُ)) (ثلاثَ مرَّاتٍ).","en":"(In the name of Allah with whose name nothing is harmed on earth nor in the heavens and He is The All-Seeing, The All-Knowing.’(three times))","count":3},{"ar":"((رَضِيتُ بِاللَّهِ رَبَّاً، وَبِالْإِسْلاَمِ دِيناً، وَبِمُحَمَّدٍ صلى الله عليه وسلم نَبِيّاً)) (ثلاثَ مرَّاتٍ).","en":"(I am pleased with Allah as a Lord, and Islam as a religion and Muhammad  as a Prophet.’(three times))","count":3},{"ar":"((يَا حَيُّ يَا قَيُّومُ بِرَحْمَتِكَ أَسْتَغيثُ أَصْلِحْ لِي شَأْنِيَ كُلَّهُ وَلاَ تَكِلْنِي إِلَى نَفْسِي طَرْفَةَ عَيْنٍ)).","en":"(O Ever Living, O Self-Subsisting and Supporter of all, by Your mercy I seek assistance, rectify for me all of my affairs and do not leave me to myself, even for the blink of an eye.)","count":1},{"ar":"((أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ رَبِّ الْعَالَمِينَ، اللَّهُـمَّ إِنِّي أَسْأَلُكَ خَيْرَ هَذَا الْيَوْمِ:فَتْحَهُ، وَنَصْرَهُ، وَنورَهُ، وَبَرَكَتَهُ، وَهُدَاهُ، وَأَعُوذُ بِكَ مِنْ شَرِّ مَا فِيهِ وَشَرِّ مَا بَعْدَهُ)). [وإذا أمسى قال: أمسينا وأمسى الملك للَّه ربّ العالمين اللَّهم إني أسألك خير هذه الليلة: فتحها، ونصرها، ونورها، وبركتها، وهداها، وأعوذ بك من شر ما فيها، وشر ما بعدها.]","en":"(We have reached the morning and at this very time all sovereignty belongs to Allah, Lord of the worlds. O Allah, I ask You for the good of this day, its triumphs and its victories, its light and its blessings and its guidance, and I take refuge in You from the evil of this day and the evil that follows it.)[For the evening, the supplication is read as follows:](We have reached the evening and at this very time all sovereignty belongs to Allah, Lord of the worlds. O Allah, I ask You for the good of tonight, its triumphs and its victories, its light and its blessings and its guidance, and I take refuge in You from the evil of tonight and the evil that follows it.)","count":1},{"ar":"((أَصْبَحْنا عَلَى فِطْرَةِ الْإِسْلاَمِ، وَعَلَى كَلِمَةِ الْإِخْلاَصِ، وَعَلَى دِينِ نَبِيِّنَا مُحَمَّدٍ صلى الله عليه وسلم، وَعَلَى مِلَّةِ أَبِينَا إِبْرَاهِيمَ، حَنِيفاً مُسْلِماً وَمَا كَانَ مِنَ الْمُشرِكِينَ)). [وإذا أمسى قال: أمسينا على فطرة الإسلام...]","en":"(We rise upon the fitrah of Islam, and the word of pure faith, and upon the religion of our Prophet Muhammad  and the religion of our forefather Ibraheem, who was a Muslim and of true faith and was not of those who associate others with Allah.)(fitrah: the religion of Islam, the way of Ibraheem u.)(Note: for the evening, one reads amsayna instead of asbahna.)","count":1},{"ar":"((سُبْحَانَ اللَّهِ وَبِحَمْدِهِ)) (مائة مرَّةٍ).","en":"(How perfect Allah is and I praise Him.)(one hundred times)","count":100},{"ar":"((لاَ إِلَهَ إِلاَّ اللَّهُ وَحْدَهُ لاَ شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ، وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ)) (عشرَ مرَّات) ، أَوْ (مرَّةً واحدةً عندَ الكَسَلِ).","en":"(None has the right to be worshipped except Allah, alone, without partner, to Him belongs all sovereignty and praise, and He is over all things omnipotent.)( [ten times or once if lazy])","count":10},{"ar":"((لاَ إِلَهَ إِلاَّ اللَّهُ، وَحْدَهُ لاَ شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ)) (مائةَ مرَّةٍ إذا أصبحَ).","en":"(None has the right to be worshipped except Allah, alone, without partner, to Him belongs all sovereignty and praise, and He is over all things omnipotent.)((one hundred times every day))","count":100},{"ar":"((سُبْحَانَ اللَّهِ وَبِحَمْدِهِ: عَدَدَ خَلْقِهِ، وَرِضَا نَفْسِهِ، وَزِنَةَ عَرْشِهِ، وَمِدَادَ كَلِمَاتِهِ)) (ثلاثَ مرَّاتٍ إذا أصبحَ).","en":"(How perfect Allah is and I praise Him by the number of His creation and His pleasure, and by the weight of His throne, and the ink of His words.)(three times)","count":3},{"ar":"((اللَّهُمَّ إِنِّي أَسْأَلُكَ عِلْماً نَافِعاً، وَرِزْقاً طَيِّباً، وَعَمَلاً مُتَقَبَّلاً)) (إذا أصبحَ).","en":"(O Allah, I ask You for knowledge which is beneficial and sustenance which is good, and deeds which are acceptable.)","count":1},{"ar":"((أَسْتَغْفِرُ اللَّهَ وَأَتُوبُ إِلَيْهِ)) (مِائَةَ مَرَّةٍ فِي الْيَوْمِ).","en":"‘I seek Allaah’s forgiveness and I turn to Him in repentance.’ [one hundred times a day]","count":100},{"ar":"((أَعُوذُ بِكَلِمَاتِ اللَّهِ التَّامَّاتِ مِنْ شَرِّ مَا خَلَقَ)) (ثلاثَ مرَّاتٍ إذا أمسى).","en":"(I take refuge in Allah’s perfect words from the evil He has created.)(three times in the evening)","count":3},{"ar":"((اللَّهُمَّ صَلِّ وَسَلِّمْ عَلَى نَبَيِّنَا مُحَمَّدٍ)) (عشرَ مرَّاتٍ).","en":"‘O Allaah, send prayers and peace upon our Prophet Muhammad.’ [ten times]","count":10}],"sleep":[{"ar":"((يَجْمَعُ كَفَّيْهِ ثُمَّ يَنْفُثُ فِيهِمَا فَيَقْرَأُ فِيهِمَا:بسم الله الرحمن الرحيم ﴿قُلْ هُوَ اللَّهُ أَحَدٌ * اللَّهُ الصَّمَدُ* لَمْ يَلِدْ وَلَمْ يُولَدْ* وَلَمْ يَكُن لَّهُ كُفُواً أَحَدٌ﴾.  بسم الله الرحمن الرحيم ﴿قُلْ أَعُوذُ بِرَبِّ الْفَلَقِ* مِن شَرِّ مَا خَلَقَ* وَمِن شَرِّ غَاسِقٍ إِذَا وَقَبَ* وَمِن شَرِّ النَّفَّاثَاتِ فِي الْعُقَدِ* وَمِن شَرِّ حَاسِدٍ إِذَا حَسَدَ﴾.  بسم الله الرحمن الرحيم ﴿قُلْ أَعُوذُ بِرَبِّ النَّاسِ* مَلِكِ النَّاسِ* إِلَهِ النَّاسِ* مِن شَرِّ الْوَسْوَاسِ الْخَنَّاسِ* الَّذِي يُوَسْوِسُ فِي صُدُورِ النَّاسِ* مِنَ الْجِنَّةِ وَ النَّاسِ﴾ ثُمَّ يَمْسَحُ بِهِمَا مَا اسْتَطَاعَ مِنْ جَسَدِهِ يَبْدَأُ بِهِمَا عَلَى رَأْسِهِ وَوَجْهِهِ وَمَا أَقبَلَ مِنْ جَسَدِهِ)) (يفعلُ ذلك ثلاثَ مرَّاتٍ).","en":"(When retiring to his bed every night, the Prophet  would hold his palms together, spit (A form of spitting comprising mainly of air with little spittle) in them, recite the last three chapters (Al-Ikhlas, Al-Falaq, An-Nas) of the Quran and then wipe over his entire body as much as possible with his hands, beginning with his head and face and then all parts of the body, he would do this three times.)","count":3},{"ar":"﴿اللَّهُ لاَ إِلَهَ إِلاَّ هُوَ الْحَيُّ الْقَيُّومُ لاَ تَأْخُذُهُ سِنَةٌ وَلاَ نَوْمٌ لَّهُ مَا فِي السَّمَوَاتِ وَمَا فِي الأَرْضِ مَن ذَا الَّذِي يَشْفَعُ عِنْـــــــــــدَهُ إِلاَّ بِإِذْنِهِ يَعْلَمُ مَا بَيْنَ أَيْدِيهِمْ وَمَا خَلْفَهُمْ وَلاَ يُحِيطُونَ بِشَيْءٍ مِّنْ عِلْمِهِ إِلاَّ بِمَا شَاء وَسِعَ كُرْسِيُّهُ السَّمَوَاتِ وَالأَرْضَ وَلاَ يَؤُودُهُ حِفْظُهُمَا وَهُوَ الْعَلِيُّ الْعَظِيمُ﴾.","en":"Allah - there is no deity except Him, the Ever-Living, the Sustainer of [all] existence. Neither drowsiness overtakes Him nor sleep. To Him belongs whatever is in the heavens and whatever is on the earth. Who is it that can intercede with Him except by His permission? He knows what is [presently] before them and what will be after them, and they encompass not a thing of His knowledge except for what He wills. His Kursi extends over the heavens and the earth, and their preservation tires Him not. And He is the Most High, the Most Great.","count":1},{"ar":"﴿آمَنَ الرَّسُولُ بِمَا أُنزِلَ إِلَيْهِ مِن رَّبِّهِ وَالْمُؤْمِنُونَ كُلٌّ آمَنَ بِاللَّهِ وَمَلآئِكَتِهِ وَكُتُبِهِ وَرُسُلِهِ لاَ نُفَرِّقُ بَيْنَ أَحَدٍ مِّن رُّسُلِهِ وَقَالُواْ سَمِعْنَا وَأَطَعْنَا غُفْرَانَكَ رَبَّنَا وَإِلَيْكَ الْمَصِيرُ* لاَ يُكَلِّفُ اللَّهُ نَفْساً إِلاَّ وُسْعَهَا لَهَا مَا كَسَبَتْ وَعَلَيْهَا مَا اكْتَسَبَتْ رَبَّنَا لاَ تُؤَاخِذْنَا إِن نَّسِينَا أَوْ أَخْطَأْنَا رَبَّنَا وَلاَ تَحْمِلْ عَلَيْنَا إِصْراً كَمَا حَمَلْتَهُ عَلَى الَّذِينَ مِن قَبْلِنَا رَبَّنَا وَلاَ تُحَمِّلْنَا مَا لاَ طَاقَةَ لَنَا بِهِ وَاعْفُ عَنَّا وَاغْفِرْ لَنَا وَارْحَمْنَآ أَنتَ مَوْلاَنَا فَانصُرْنَا عَلَى الْقَوْمِ الْكَافِرِينَ﴾.","en":"( 285 )   The Messenger has believed in what was revealed to him from his Lord, and [so have] the believers. All of them have believed in Allah and His angels and His books and His messengers, [saying], We make no distinction between any of His messengers. And they say, We hear and we obey. [We seek] Your forgiveness, our Lord, and to You is the [final] destination.( 286 )   Allah does not charge a soul except [with that within] its capacity. It will have [the consequence of] what [good] it has gained, and it will bear [the consequence of] what [evil] it has earned. Our Lord, do not impose blame upon us if we have forgotten or erred. Our Lord, and lay not upon us a burden like that which You laid upon those before us. Our Lord, and burden us not with that which we have no ability to bear. And pardon us; and forgive us; and have mercy upon us. You are our protector, so give us victory over the disbelieving people.","count":1},{"ar":"((بِاسْمِكَ رَبِّي وَضَعْتُ جَنْبِي، وَبِكَ أَرْفَعُهُ، فَإِن أَمْسَكْتَ نَفْسِي فارْحَمْهَا، وَإِنْ أَرْسَلْتَهَا فَاحْفَظْهَا، بِمَا تَحْفَظُ بِهِ عِبَادَكَ الصَّالِحِينَ)).","en":"(In Your name my Lord, I lie down and in Your name I rise, so if You should take my soul then have mercy upon it, and if You should return my soul then protect it in the manner You do so with Your righteous servants.)","count":1},{"ar":"((اللَّهُمَّ إِنَّكَ خَلَقْتَ نَفْسِي وَأَنْتَ تَوَفَّاهَا، لَكَ مَمَاتُهَا وَمَحْياهَا، إِنْ أَحْيَيْتَهَا فَاحْفَظْهَا، وَإِنْ أَمَتَّهَا فَاغْفِرْ لَهَا. اللَّهُمَّ إِنِّي أَسْأَلُكَ العَافِيَةَ)).","en":"(O Allah, verily You have created my soul and You shall take it’s life, to You belongs it’s life and death. If You should keep my soul alive then protect it, and if You should take it’s life then forgive it. O Allah, I ask You to grant me good health.)","count":1},{"ar":"((اللَّهُمَّ قِنِي عَذَابَكَ يَوْمَ تَبْعَثُ عِبَادَكَ)).","en":"(O Allah, protect me from Your punishment on the day Your servants are resurrected.)","count":1},{"ar":"((بِاسْمِكَ اللَّهُمَّ أَمُوتُ وَأَحْيَا)).","en":"(In Your name O Allah, I live and die.)","count":1},{"ar":"((سُبْحَانَ اللَّهِ (ثلاثاً وثلاثين) وَالْحَمْدُ لِلَّهِ (ثلاثاً وثلاثين) وَاللَّهُ أَكْبَرُ (أربعاً وثلاثينَ))).","en":"(How Perfect Allah is. (thirty-three times) All praise is for Allah.(thirty-three times) Allah is the greatest.(thirty-four times))","count":1},{"ar":"((اللَّهُمَّ رَبَّ السَّمَوَاتِ السَّبْعِ وَرَبَّ الأَرْضِ، وَرَبَّ الْعَرْشِ الْعَظِيمِ، رَبَّنَا وَرَبَّ كُلِّ شَيْءٍ، فَالِقَ الْحَبِّ وَالنَّوَى، وَمُنْزِلَ التَّوْرَاةِ وَالْإِنْجِيلِ، وَالْفُرْقَانِ، أَعُوذُ بِكَ مِنْ شَرِّ كُلِّ شَيْءٍ أَنْتَ آخِذٌ بِنَاصِيَتِهِ. اللَّهُمَّ أَنْتَ الأَوَّلُ فَلَيْسَ قَبْلَكَ شَيْءٌ، وَأَنْتَ الآخِرُ فَلَيسَ بَعْدَكَ شَيْءٌ، وَأَنْتَ الظَّاهِرُ فَلَيْسَ فَوْقَكَ شَيْءٌ، وَأَنْتَ الْبَاطِنُ فَلَيْسَ دُونَكَ شَيْءٌ، اقْضِ عَنَّا الدَّيْنَ وَأَغْنِنَا مِنَ الْفَقْرِ)).","en":"(O Allah, Lord of the seven heavens and the exalted throne, our Lord and Lord of all things, Splitter of the seed and the date stone, Revealer of the Tawrah, the Injeel and the Furqan, I take refuge in You from the evil of all things You shall seize by the forelock (i.e. You have total mastery over). O Allah, You are The First so there is nothing before You and You are The Last so there is nothing after You.You are Aththahir so there is nothing above You and You are Al-Batin so there is nothing closer than You.Settle our debt for us and spare us from poverty.)(Tawrah: The book revealed to Moosa u.)(Injeel: The book revealed to Easa u.)(Furqan: One of the many names of the Quran, means: The Criterion which distinguishes between truth and falsehood.)(Aththahir: Indicates the greatness of His attributes and the insignificance of every single creation in respect to His greatness and Highness, for He is above all of His creation as regards His essence and attributes.)(Al-Batin: Indicates His awareness and knowledge of all secrets, of that which is in the hearts and the most intimate of things just as it indicates His closeness and nearness to all in a manner which befits His majesty.)","count":1},{"ar":"((الْحَمْدُ لِلَّهِ الَّذِي أَطْعَمَنَا وَسَقَانَا، وَكَفَانَا، وَآوَانَا، فَكَمْ مِمَّنْ لاَ كَافِيَ لَهُ وَلاَ مُؤْوِيَ)).","en":"(All praise is for Allah, Who fed us and gave us drink, and Who is sufficient for us and has sheltered us, for how many have none to suffice them or shelter them.)","count":1},{"ar":"((اللَّهُمَّ عَالِمَ الغَيْبِ وَالشَّهَادَةِ فَاطِرَ السَّمَوَاتِ وَالْأَرْضِ، رَبَّ كُلِّ شَيْءٍ وَمَلِيكَهُ، أَشْهَدُ أَنْ لاَ إِلَهَ إِلاَّ أَنْتَ، أَعُوذُ بِكَ مِنْ شَرِّ نَفْسِي، وَمِنْ شَرِّ الشَّيْطانِ وَشِرْكِهِ، وَأَنْ أَقْتَرِفَ عَلَى نَفْسِي سُوءاً، أَوْ أَجُرَّهُ إِلَى مُسْلِمٍ)).","en":"(O Allah, Knower of the seen and the unseen, Creator of the heavens and the earth, Lord and Sovereign of all things I bear witness that none has the right to be worshipped except You.  I take refuge in You from the evil of my soul and from the evil and shirk of the devil, and from committing wrong against my soul or bringing such upon another Muslim.)(shirk: to associate others with Allah in those things which are specific to Him.  This can occur in (1) belief, e.g. to believe that other than Allah has the power to benefit or harm, (2) speech, e.g. to swear by other than Allah and (3) action, e.g. to bow or prostrate to other than Allah.)","count":1},{"ar":"((يَقْرَأُ ﴿الم﴾ تَنْزِيلَ السَّجْدَة ِ،  وَتَبَارَكَ الَّذي بِيَدِهِ الْمُلْكُ)).","en":"(The Prophet  never used to sleep until he had recited Soorat As-Sajdah (chapter 32) and Soorat Al-Mulk (chapter 67).)","count":1},{"ar":"((اللَّهُمَّ أَسْلَمْتُ نَفْسِي إِلَيْكَ، وَفَوَّضْتُ أَمْرِي إِلَيْكَ، وَوَجَّهْتُ وَجْهِي إِلَيْكَ، وَأَلْجَأْتُ ظَهْرِي إِلَيْكَ، رَغْبَةً وَرَهْبَةً إِلَيْكَ، لاَ مَلْجَأَ وَلاَ مَنْجَا مِنْكَ إِلاَّ إِلَيْكَ، آمَنْتُ بِكِتَابِكَ الَّذِي أَنْزَلْتَ، وَبِنَبِيِّكَ الَّذِي أَرْسَلْتَ)).","en":"(O Allah, I submit my soul unto You, and I entrust my affair unto You, and I turn my face towards You, and I totally rely on You, in hope and fear of You.Verily there is no refuge nor safe haven from You except with You.  I believe in Your Book which You have revealed and in Your Prophet whom You have sent.)(If you then die, you will die upon the fitrah.)(fitrah: the religion of Islam, the way of Ibraheem u.)","count":1}],"wake":[{"ar":"( الْحَمْدُ للَّهِ الَّذِي أَحْيَانَا بَعْدَ مَا أَمَاتَنَا، وَإِلَيْهِ النُّشُورُ )","en":"(All praise is for Allah who gave us life after having taken it from us and unto Him is the resurrection.)","count":1},{"ar":"( لاَ إِلَهَ إِلاَّ اللَّهُ وَحْدَهُ لاَ شَريكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ، وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ، سُبْحَانَ اللَّهِ، وَالْحَمْدُ للَّهِ، وَلاَ إِلَهَ إِلاَّ اللَّهُ، وَاللَّهُ أَكبَرُ، وَلاَ حَوْلَ وَلاَ قُوَّةَ إِلاَّ بِاللَّهِ الْعَلِيِّ الْعَظِيمِ، رَبِّ اغْفرْ لِي ).","en":"(None has the right to be worshipped except Allah, alone without associate, to Him belongs sovereignty and praise and He is over all things wholly capable.  How perfect Allah is, and all praise is for Allah, and none has the right to be worshipped except Allah, Allah is the greatest and there is no power nor might except with Allah, The Most High, The Supreme.O my Lord forgive me)","count":1},{"ar":"( الْحَمْدُ لِلَّهِ الَّذِي عَافَانِي فِي جَسَدِي، وَرَدَّ عَلَيَّ رُوحِي، وَأَذِنَ لي بِذِكْرِهِ )","en":"(All praise is for Allah who restored to me my health and returned my soul and  has allowed me to remember Him.)","count":1},{"ar":"﴿ إِنَّ فِي خَلْقِ السَّمَوَاتِ وَالأَرْضِ وَاخْتِلاَفِ اللَّيْلِ وَالنَّهَارِ لَآيَاتٍ لأُوْلِي الألْبَابِ * الَّذِينَ يَذْكُرُونَ اللَّهَ قِيَاماً وَقُعُوداً وَعَلَىَ جُنُوبِهِمْ وَيَتَفَكَّرُونَ فِي خَلْقِ السَّمَوَاتِ وَالأَرْضِ رَبَّنَا مَا خَلَقْتَ هَذا بَاطِلاً سُبْحَانَكَ فَقِنَا عَذَابَ النَّارِ* رَبَّنَا إِنَّكَ مَن تُدْخِلِ النَّارَ فَقَدْ أَخْزَيْتَهُ وَمَا لِلظَّالِمِينَ مِنْ أَنصَارٍ* رَّبَّنَا إِنَّنَا سَمِعْنَا مُنَادِياً يُنَادِي لِلإِيمَانِ أَنْ آمِنُواْ بِرَبِّكُمْ فَآمَنَّا رَبَّنَا فَاغْفِرْ لَنَا ذُنُوبَنَا وَكَفِّرْ عَنَّا سَيِّئَاتِنَا وَتَوَفَّنَا مَعَ الأبْرَارِ* رَبَّنَا وَآتِنَا مَا وَعَدتَّنَا عَلَى رُسُلِكَ وَلاَ تُخْزِنَا يَوْمَ الْقِيَامَةِ إِنَّكَ لاَ تُخْلِفُ الْمِيعَادَ* فَاسْتَجَابَ لَهُمْ رَبُّهُمْ أَنِّي لاَ أُضِيعُ عَمَلَ عَامِلٍ مِّنكُم مِّن ذَكَرٍ أَوْ أُنثَى بَعْضُكُم مِّن بَعْضٍ فَالَّذِينَ هَاجَرُواْ وَأُخْرِجُواْ مِن دِيَارِهِمْ وَأُوذُواْ فِي سَبِيلِي وَقَاتَلُواْ وَقُتِلُواْ لأُكَفِّرَنَّ عَنْهُمْ سَيِّئَاتِهِمْ وَلأُدْخِلَنَّهُمْ جَنَّاتٍ تَجْرِي مِن تَحْتِهَا الأَنْهَارُ ثَوَاباً مِّن عِندِ اللَّهِ وَاللَّهُ عِندَهُ حُسْنُ الثَّوَابِ * لاَ يَغُرَّنَّكَ تَقَلُّبُ الَّذِينَ كَفَرُواْ فِي الْبِلاَدِ * مَتَاعٌ قَلِيلٌ ثُمَّ مَأْوَاهُمْ جَهَنَّمُ وَبِئْسَ الْمِهَادُ * لَكِنِ الَّذِينَ اتَّقَوْاْ رَبَّهُمْ لَهُمْ جَنَّاتٌ تَجْرِي مِنْ تَحْتِهَا الأَنْهَارُ خَالِدِينَ فِيهَا نُزُلاً مِّنْ عِندِ اللَّهِ وَمَا عِندَ اللَّهِ خَيْرٌ لِّلأَبْرَارِ * وَإِنَّ مِنْ أَهْلِ الْكِتَابِ لَمَن يُؤْمِنُ بِاللَّهِ وَمَا أُنزِلَ إِلَيْكُمْ وَمَآ أُنزِلَ إِلَيْهِمْ خَاشِعِينَ لِلَّهِ لاَ يَشْتَرُونَ بِآيَاتِ اللَّهِ ثَمَناً قَلِيلاً أُوْلَئِكَ لَهُمْ أَجْرُهُمْ عِندَ رَبِّهِمْ إِنَّ اللَّهَ سَرِيعُ الْحِسَابِ*يَا أَيُّهَا الَّذِينَ آمَنُواْ اصْبِرُواْ وَصَابِرُواْ وَرَابِطُواْ وَاتَّقُواْ اللَّهَ لَعَلَّكُمْ تُفْلِحُونَ ﴾","en":"( 190 )   Indeed, in the creation of the heavens and the earth and the alternation of the night and the day are signs for those of understanding.( 191 )   Who remember Allah while standing or sitting or [lying] on their sides and give thought to the creation of the heavens and the earth, [saying], Our Lord, You did not create this aimlessly; exalted are You [above such a thing]; then protect us from the punishment of the Fire.( 192 )   Our Lord, indeed whoever You admit to the Fire - You have disgraced him, and for the wrongdoers there are no helpers.( 193 )   Our Lord, indeed we have heard a caller calling to faith, [saying], 'Believe in your Lord,' and we have believed. Our Lord, so forgive us our sins and remove from us our misdeeds and cause us to die with the righteous.( 194 )   Our Lord, and grant us what You promised us through Your messengers and do not disgrace us on the Day of Resurrection. Indeed, You do not fail in [Your] promise.( 195 )   And their Lord responded to them, Never will I allow to be lost the work of [any] worker among you, whether male or female; you are of one another. So those who emigrated or were evicted from their homes or were harmed in My cause or fought or were killed - I will surely remove from them their misdeeds, and I will surely admit them to gardens beneath which rivers flow as reward from Allah, and Allah has with Him the best reward.( 196 )   Be not deceived by the [uninhibited] movement of the disbelievers throughout the land.( 197 )   [It is but] a small enjoyment; then their [final] refuge is Hell, and wretched is the resting place.( 198 )   But those who feared their Lord will have gardens beneath which rivers flow, abiding eternally therein, as accommodation from Allah. And that which is with Allah is best for the righteous.( 199 )   And indeed, among the People of the Scripture are those who believe in Allah and what was revealed to you and what was revealed to them, [being] humbly submissive to Allah. They do not exchange the verses of Allah for a small price.Those will have their reward with their Lord. Indeed, Allah is swift in account.( 200 )   O you who have believed, persevere and endure and remain stationed and fear Allah that you may be successful.","count":1}],"after":[{"ar":"((أَسْتَغْفِرُ اللَّهَ (ثَلاَثَاً) اللَّهُمَّ أَنْتَ السَّلاَمُ، وَمِنْكَ السَّلاَمُ، تَبَارَكْتَ يَا ذَا الْجَلاَلِ وَالْإِكْرَامِ)).","en":"(I ask Allah for forgiveness.(three times) (O Allah, You are As-Salam and from You is all peace, blessed are You, O Possessor of majesty and honour.) (AS-Salam: The One Who is free from all defects and deficiencies.))","count":1},{"ar":"((لاَ إِلَهَ إِلاَّ اللَّهُ وَحْدَهُ لاَ شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ [ثلاثاً]، اللَّهُمَّ لاَ مَانِعَ لِمَا أَعْطَيْتَ، وَلاَ مُعْطِيَ لِمَا مَنَعْتَ، وَلاَ يَنْفَعُ ذَا الْجَدِّ مِنْكَ الجَدُّ)).","en":"(None has the right to be worshipped except Allah, alone, without partner, to Him belongs all sovereignty and praise and He is over all things omnipotent.O Allah, none can prevent what You have willed to bestow and none can bestow what You have willed to prevent, and no wealth or majesty can benefit anyone, as from You is all wealth and majesty.)","count":1},{"ar":"((لَا إِلَهَ إِلاَّ اللَّهُ وَحْدَهُ لاَ شَرِيكَ لَهُ، لَهُ الْمُلْكُ، وَلَهُ الْحَمدُ، وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ. لاَ حَوْلَ وَلاَ قُوَّةَ إِلاَّ بِاللَّهِ، لاَ إِلَهَ إِلاَّ اللَّهُ، وَلاَ نَعْبُدُ إِلاَّ إِيَّاهُ, لَهُ النِّعْمَةُ وَلَهُ الْفَضْلُ وَلَهُ الثَّنَاءُ الْحَسَنُ، لَا إِلَهَ إِلاَّ اللَّهُ مُخْلِصِينَ لَهُ الدِّينَ وَلَوْ كَرِهَ الكَافِرُونَ)).","en":"(None has the right to be worshipped except Allah, alone, without partner, to Him belongs all sovereignty and praise and He is over all things omnipotent.  There is no might nor power except with Allah, none has the right to be worshipped except Allah and we worship none except Him.  For Him is all favour, grace, and glorious praise.  None has the right to be worshipped except Allah and we are sincere in faith and devotion to Him although the disbelievers detest it.)","count":1},{"ar":"((سُبْحَانَ اللَّهِ، وَالْحَمْدُ لِلَّهِ، وَاللَّهُ أَكْبَرُ (ثلاثاً وثلاثين) لاَ إِلَهَ إِلاَّ اللَّهُ وَحْدَهُ لاَ شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ)).","en":"(How perfect Allah is, all praise is for Allah, and Allah is the greatest.(thirty-three times) (None has the right to be worshipped except Allah, alone, without partner, to Him belongs all sovereignty and praise and He is over all things omnipotent.))","count":33},{"ar":"بسم الله الرحمن الرحيم ﴿قُلْ هُوَ اللَّهُ أَحَدٌ* اللَّهُ الصَّمَدُ* لَمْ يَلِدْ وَلَمْ يُولَدْ* وَلَمْ يَكُن لَّهُ كُفُواً أَحَدٌ﴾، بسم الله الرحمن الرحيم ﴿قُلْ أَعُوذُ بِرَبِّ الْفَلَقِ* مِن شَرِّ مَا خَلَقَ* وَمِن شَرِّ غَاسِقٍ إِذَا وَقَبَ* وَمِن شَرِّ النَّفَّاثَاتِ فِي الْعُقَدِ* وَمِن شَرِّ حَاسِدٍ إِذَا حَسَدَ﴾،بسم الله الرحمن الرحيم ﴿قُلْ أَعُوذُ بِرَبِّ النَّاسِ* مَلِكِ النَّاسِ* إِلَهِ النَّاسِ* مِن شَرِّ الْوَسْوَاسِ الْخَنَّاسِ* الَّذِي يُوَسْوِسُ فِي صُدُورِ النَّاسِ* مِنَ الْجِنَّةِ وَ النَّاسِ﴾ بَعْدَ كُلِّ صَلاَةٍ.","en":"The following three Soorahs should be recited once after Zuhr, 'Asr and 'Ishaa prayers and thrice after the Fajr and Maghrib prayers.[Soorah al-Ikhlaas (112)] [Soorah al-Falaq (113)] [Soorah an-Naas (114)]","count":1},{"ar":"﴿اللَّهُ لاَ إِلَهَ إِلاَّ هُوَ الْحَيُّ الْقَيُّومُ لاَ تَأْخُذُهُ سِنَةٌ وَلاَ نَوْمٌ لَّهُ مَا فِي السَّمَوَاتِ وَمَا فِي الأَرْضِ مَن ذَا الَّذِي يَشْفَعُ عِنْدَهُ إِلاَّ بِإِذْنِهِ يَعْلَمُ مَا بَيْنَ أَيْدِيهِمْ وَمَا خَلْفَهُمْ وَلاَ يُحِيطُونَ بِشَيْءٍ مِّنْ عِلْمِهِ إِلاَّ بِمَا شَاءَ وَسِعَ كُرْسِيُّهُ السَّمَوَاتِ وَالأَرْضَ وَلاَ يَؤُودُهُ حِفْظُهُمَا وَهُوَ الْعَلِيُّ الْعَظِيمُ﴾ عَقِبَ كلِّ صَلاَةٍ.","en":"It is also from the Sunnah to recite Aayat ul-Kursee after each prayer:[Soorah al-Baqarah, Aayah 255]","count":1},{"ar":"((لاَ إِلَهَ إِلاَّ اللَّهُ وَحْدَهُ لاَ شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ يُحْيِي وَيُمِيتُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ)) عَشْرَ مَرّاتٍ بَعْدَ صَلاةِ الْمَغْرِبِ وَالصُّبْحِ.","en":"(None has the right to be worshipped except Allah, alone, without partner, to Him belongs all sovereignty and praise, He gives life and causes death and He is over all things omnipotent.(ten times after the maghrib and fajr prayers))","count":10},{"ar":"((اللَّهُمَّ إِنِّي أَسْأَلُكَ عِلْماً نافِعاً، وَرِزْقاً طَيِّباً، وَعَمَلاً مُتَقَبَّلاً)) بَعْدَ السّلامِ مِنْ صَلاَةِ الفَجْرِ.","en":"(O Allah, I ask You for knowledge which is beneficial and sustenance which is good, and deeds which are acceptable.)(To be said after giving salam for the fajr prayer)","count":1}]};
+
+/* ---------------- kinds: azkar ---------------- */
+const SET_LABEL = {
+  ar: { am: 'أذكار الصباح', pm: 'أذكار المساء', sleep: 'أذكار النوم', wake: 'أذكار الاستيقاظ', after: 'أذكار بعد الصلاة' },
+  en: { am: 'Morning adhkar', pm: 'Evening adhkar', sleep: 'Before sleep', wake: 'When you wake', after: 'After prayer' },
+};
+
+function azkarView(lang, set, idx) {
+  const items = AZKAR[set] || AZKAR.am;
+  const i = Math.max(0, Math.min(idx, items.length - 1));
+  const item = items[i];
+  const body = (lang === 'en' ? (item.en || item.ar) : item.ar);
+  const count = item.count > 1 ? (lang === 'en' ? `\n\n(repeat ${item.count}x)` : `\n\n(تُقال ${item.count} مرات)`) : '';
+  const head = `${SET_LABEL[lang][set] || SET_LABEL[lang].am}  ${i + 1}/${items.length}`;
+  const text = `${head}\n\n${body}${count}`.slice(0, 4000);
+  const nav = [];
+  if (i > 0) nav.push({ text: lang === 'en' ? '◀️ Back' : '◀️ السابق', callback_data: `az:${set}:${i - 1}` });
+  if (i < items.length - 1) nav.push({ text: lang === 'en' ? 'Next ▶️' : 'التالي ▶️', callback_data: `az:${set}:${i + 1}` });
+  const kb = { inline_keyboard: [nav, [{ text: lang === 'en' ? '🏠 Sets' : '🏠 الأذكار', callback_data: 'az:menu' }]] };
+  return { text, kb };
+}
+
+function azkarMenu(lang) {
+  const sets = ['am', 'pm', 'sleep', 'wake', 'after'];
+  const kb = sets.map(s => [{ text: SET_LABEL[lang][s], callback_data: `az:${s}:0` }]);
+  return { text: lang === 'en' ? 'Pick a set:' : 'اختار الأذكار:', kb: { inline_keyboard: kb } };
+}
+
+async function azkarOnText(env, chatId, lang, text) {
+  const low = text.toLowerCase();
+  const map = { 'صباح': 'am', 'morning': 'am', 'مساء': 'pm', 'evening': 'pm', 'نوم': 'sleep', 'sleep': 'sleep', 'استيقاظ': 'wake', 'wake': 'wake', 'صلاة': 'after', 'prayer': 'after' };
+  for (const [k, v] of Object.entries(map)) if (low.includes(k)) {
+    const v2 = azkarView(lang, v, 0);
+    return sendText(env, chatId, v2.text, v2.kb);
+  }
+  const m = azkarMenu(lang);
+  return sendText(env, chatId, m.text, m.kb);
+}
+
+/* ---------------- kinds: currency ---------------- */
+const CUR_WORDS = {
+  'دولار': 'USD', 'جنيه': 'EGP', 'جنية': 'EGP', 'يورو': 'EUR', 'ريال': 'SAR', 'درهم': 'AED',
+  'دينار': 'KWD', 'ليرة': 'TRY', 'استرليني': 'GBP', 'ين': 'JPY', 'روبية': 'INR', 'فرنك': 'CHF',
+};
+
+async function fxRates(env) {
+  const today = todayUTC();
+  const cached = await getConfig(env, 'fx_cache', '');
+  if (cached) {
+    try {
+      const c = JSON.parse(cached);
+      if (c.date === today && c.rates) return c;
+    } catch (e) { /* ignore */ }
+  }
+  const r = await fetch('https://open.er-api.com/v6/latest/USD', { headers: { 'user-agent': UA } });
+  const j = await r.json();
+  if (j.result !== 'success' || !j.rates) throw new Error('fx_failed');
+  const out = { date: today, updated: j.time_last_update_utc, rates: j.rates };
+  await setConfig(env, 'fx_cache', JSON.stringify(out));
+  return out;
+}
+
+function parseFx(text) {
+  let s = ' ' + text.toLowerCase() + ' ';
+  for (const [w, code] of Object.entries(CUR_WORDS)) s = s.split(w).join(' ' + code.toLowerCase() + ' ');
+  const amount = Number((s.match(/(\d+(?:[.,]\d+)?)/) || [])[1] || 1);
+  const codes = (s.match(/\b[a-z]{3}\b/g) || []).filter(c => c.length === 3);
+  return { amount: isNaN(amount) ? 1 : amount, codes };
+}
+
+async function currencyAnswer(env, chatId, lang, text) {
+  const { amount, codes } = parseFx(text);
+  const { rates } = await fxRates(env);
+  const known = codes.filter(c => rates[c.toUpperCase()]);
+  if (!known.length) {
+    return sendText(env, chatId, lang === 'en'
+      ? 'Send something like: 100 USD to EGP'
+      : 'ابعت مثلاً: 100 دولار بالجنيه');
+  }
+  const from = (known[0] || 'USD').toUpperCase();
+  const to = (known[1] || 'EGP').toUpperCase();
+  if (!rates[from] || !rates[to]) return sendText(env, chatId, `? ${from}/${to}`);
+  const rate = rates[to] / rates[from];
+  const value = amount * rate;
+  const fmt = (n) => n.toLocaleString('en-US', { maximumFractionDigits: 4 });
+  const line = `${fmt(amount)} ${from} = ${fmt(value)} ${to}\n1 ${from} = ${fmt(rate)} ${to}`;
+  return sendText(env, chatId, line);
+}
+
+/* ---------------- kinds: units ---------------- */
+const UNITS = {
+  m: ['length', 1], meter: ['length', 1], meters: ['length', 1], متر: ['length', 1],
+  km: ['length', 1000], kilometer: ['length', 1000], كيلو: ['length', 1000],
+  cm: ['length', 0.01], mm: ['length', 0.001],
+  mi: ['length', 1609.344], mile: ['length', 1609.344], miles: ['length', 1609.344], ميل: ['length', 1609.344],
+  yd: ['length', 0.9144], ft: ['length', 0.3048], feet: ['length', 0.3048], قدم: ['length', 0.3048],
+  inch: ['length', 0.0254], inches: ['length', 0.0254], in: ['length', 0.0254],
+  kg: ['mass', 1], kilo: ['mass', 1], كجم: ['mass', 1], كيلوجرام: ['mass', 1],
+  g: ['mass', 0.001], gram: ['mass', 0.001], جرام: ['mass', 0.001],
+  lb: ['mass', 0.45359237], lbs: ['mass', 0.45359237], pound: ['mass', 0.45359237], رطل: ['mass', 0.45359237],
+  oz: ['mass', 0.0283495231], ton: ['mass', 1000], طن: ['mass', 1000],
+  l: ['volume', 1], liter: ['volume', 1], litre: ['volume', 1], لتر: ['volume', 1],
+  ml: ['volume', 0.001], gal: ['volume', 3.785411784], gallon: ['volume', 3.785411784],
+  kmh: ['speed', 1], kph: ['speed', 1], mph: ['speed', 1.609344],
+  ms: ['speed', 3.6], 'm/s': ['speed', 3.6],
+  kb: ['data', 0.0009765625], mb: ['data', 1], gb: ['data', 1024], tb: ['data', 1048576],
+  c: ['temp'], f: ['temp'], k: ['temp'],
+  celsius: ['temp'], fahrenheit: ['temp'], kelvin: ['temp'],
+};
+
+function convertTemp(v, from, to) {
+  const toC = from === 'c' ? v : from === 'f' ? (v - 32) * 5 / 9 : v - 273.15;
+  return to === 'c' ? toC : to === 'f' ? toC * 9 / 5 + 32 : toC + 273.15;
+}
+
+function parseUnits(text) {
+  const s = ' ' + text.toLowerCase().replace(/,/g, ' ') + ' ';
+  const amount = Number((s.match(/(\d+(?:\.\d+)?)/) || [])[1]);
+  if (isNaN(amount)) return null;
+  const words = s.replace(/(\d+(?:\.\d+)?)/g, ' ').match(/[a-z\u0600-\u06FF/]+/g) || [];
+  const found = words.filter(w => UNITS[w]);
+  if (found.length < 2) return null;
+  const a = found[0], b = found[found.length - 1];
+  if (UNITS[a][0] !== UNITS[b][0]) return null;
+  return { amount, a, b, kind: UNITS[a][0] };
+}
+
+function unitsAnswer(lang, text) {
+  const p = parseUnits(text);
+  if (!p) return lang === 'en' ? 'Send something like: 10 km to miles' : 'ابعت مثلاً: 10 كيلو بالميل';
+  let out;
+  if (p.kind === 'temp') out = convertTemp(p.amount, p.a, p.b);
+  else out = p.amount * UNITS[p.a][1] / UNITS[p.b][1];
+  const fmt = (n) => Number(n.toFixed(6)).toLocaleString('en-US', { maximumFractionDigits: 6 });
+  return `${fmt(p.amount)} ${p.a} = ${fmt(out)} ${p.b}`;
+}
+
+
+
+/* ---------------- zakhrafa (fancy text) ---------------- */
+function zkOverlay(s, mark) {
+  let out = '';
+  for (const ch of s) out += (ch === ' ' || ch === '\n') ? ch : ch + mark;
+  return out;
+}
+
+function zkBoldLatin(s) {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const B = '𝐀𝐁𝐂𝐃𝐄𝐅𝐆𝐇𝐈𝐉𝐊𝐋𝐌𝐍𝐎𝐏𝐐𝐑𝐒𝐓𝐔𝐕𝐖𝐗𝐘𝐙𝐚𝐛𝐜𝐝𝐞𝐟𝐠𝐡𝐢𝐣𝐤𝐥𝐦𝐧𝐨𝐩𝐪𝐫𝐬𝐭𝐮𝐯𝐰𝐱𝐲𝐳𝟎𝟏𝟐𝟑𝟒𝟓𝟔𝟕𝟖𝟗';
+  const Bm = [...B];
+  let out = '';
+  for (const ch of s) {
+    const i = A.indexOf(ch);
+    out += i >= 0 ? Bm[i] : ch;
+  }
+  return out;
+}
+
+function zkItalicLatin(s) {
+  const A = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+  const B = '𝐴𝐵𝐶𝐷𝐸𝐹𝐺𝐻𝐼𝐽𝐾𝐿𝑀𝑁𝑂𝑃𝑄𝑅𝑆𝑇𝑈𝑉𝑊𝑋𝑌𝑍𝑎𝑏𝑐𝑑𝑒𝑓𝑔ℎ𝑖𝑗𝑘𝑙𝑚𝑛𝑜𝑝𝑞𝑟𝑠𝑡𝑢𝑣𝑤𝑥𝑦𝑧';
+  const Bm = [...B];
+  let out = '';
+  for (const ch of s) {
+    const i = A.indexOf(ch);
+    out += i >= 0 ? Bm[i] : ch;
+  }
+  return out;
+}
+
+const ZK_GROUPS = [
+  { id: 'ar', ar: 'عربي', en: 'Arabic' },
+  { id: 'latin', ar: 'لاتيني', en: 'Latin' },
+  { id: 'sym', ar: 'رموز', en: 'Symbols' },
+  { id: 'safe', ar: 'آمن في كل حاجة', en: 'Safe everywhere' },
+];
+
+const ZK_NO_JOIN = '\u0627\u0623\u0625\u0622\u062F\u0630\u0631\u0632\u0648\u0621\u0629\u0649';
+
+function zkTatweel(s) {
+  let out = '';
+  const arr = [...s];
+  for (let i = 0; i < arr.length; i++) {
+    out += arr[i];
+    const nx = arr[i + 1];
+    if (i < arr.length - 1 && arr[i] !== ' ' && nx !== ' ' && nx !== '\n' && !ZK_NO_JOIN.includes(arr[i])) out += '\u0640';
+  }
+  return out;
+}
+
+function zkTatweelHaraka(s) {
+  const arr = [...s];
+  let out = '';
+  for (let i = 0; i < arr.length; i++) {
+    out += arr[i];
+    const nx = arr[i + 1];
+    if (i < arr.length - 1 && arr[i] !== ' ' && nx !== ' ' && nx !== '\n' && !ZK_NO_JOIN.includes(arr[i])) out += '\u0640\u064E';
+  }
+  return out;
+}
+
+function zkHaraka(s, mark) {
+  let out = '';
+  for (const ch of s) out += (ch === ' ' || ch === '\n') ? ch : ch + mark;
+  return out;
+}
+
+function zkSpace(s) {
+  return [...s].filter((c) => c !== '\n').join(' ');
+}
+
+function zkReverse(s) {
+  return [...s].reverse().join('');
+}
+
+function zkSubst(s) {
+  const m = { '\u0628': '\u067E', '\u062C': '\u0686', '\u0641': '\u06A4', '\u0642': '\u06A8', '\u0643': '\u06AF', '\u064A': '\u06CC', '\u0647': '\u06BE' };
+  let out = '';
+  for (const ch of s) out += (m[ch] || ch);
+  return out;
+}
+
+const ZK = [
+  { id: 'a1', grp: 'ar', ar: 'تطويل', en: 'Tatweel', fn: (s) => zkTatweel(s) },
+  { id: 'a2', grp: 'ar', ar: 'إطار مزخرف ﴿﴾', en: 'Ornate frame', risky: true, fn: (s) => '\uFD3F ' + s + ' \uFD3E' },
+  { id: 'a3', grp: 'ar', ar: 'نجوم', en: 'Stars', fn: (s) => '\u2726 ' + s + ' \u2726' },
+  { id: 'a4', grp: 'ar', ar: 'زهور', en: 'Flowers', fn: (s) => '\u2740 ' + s + ' \u2740' },
+  { id: 'a5', grp: 'ar', ar: 'إطار مربع', en: 'Box frame', fn: (s) => '\u3010 ' + s + ' \u3011' },
+  { id: 'a6', grp: 'ar', ar: 'هلال', en: 'Crescent', fn: (s) => '\u263E ' + s + ' \u263D' },
+  { id: 'a7', grp: 'ar', ar: 'إطار معكوس ﴾﴿', en: 'Reversed frame', fn: (s) => '\uFD3E ' + s + ' \uFD3F' },
+  { id: 'a8', grp: 'ar', ar: 'تشكيل بالفتح', en: 'Fatha', fn: (s) => zkHaraka(s, '\u064E') },
+  { id: 'a9', grp: 'ar', ar: 'تشكيل بالضم', en: 'Damma', fn: (s) => zkHaraka(s, '\u064F') },
+  { id: 'a10', grp: 'ar', ar: 'تشكيل بالكسر', en: 'Kasra', fn: (s) => zkHaraka(s, '\u0650') },
+  { id: 'a11', grp: 'ar', ar: 'سكون', en: 'Sukun', fn: (s) => zkHaraka(s, '\u0652') },
+  { id: 'a12', grp: 'ar', ar: 'تطويل وفتح', en: 'Tatweel + fatha', fn: (s) => zkTatweelHaraka(s) },
+  { id: 'a13', grp: 'ar', ar: 'مدّة', en: 'Madda', fn: (s) => zkHaraka(s, '\u0653') },
+  { id: 'a14', grp: 'ar', ar: 'منقّط', en: 'Dotted', fn: (s) => [...s].filter((c) => c !== '\n').join('\u066D') },
+  { id: 'a15', grp: 'ar', ar: 'متباعد', en: 'Spaced out', fn: (s) => zkSpace(s) },
+  { id: 'a16', grp: 'ar', ar: 'مقلوب', en: 'Reversed', fn: (s) => zkReverse(s) },
+  { id: 'a17', grp: 'ar', ar: 'حروف بديلة (ڤ ڨ ژ چ گ)', en: 'Letter variants', fn: (s) => zkSubst(s) },
+];
+
+const ZK_MAPS = {
+  bold: ['\u{1D400}', 'A'], italic: ['\u{1D434}', 'A'], bolditalic: ['\u{1D468}', 'A'],
+  sansbold: ['\u{1D5D4}', 'A'], mono: ['\u{1D670}', 'A'], script: ['\u{1D49C}', 'A'],
+  double: ['\u{1D538}', 'A'], circled: ['\u24B6}', 'A'], wide: ['\uFF21', 'A'],
+};
+const ZK_DIGITS = {
+  bold: '\u{1D7CE}', bolditalic: '\u{1D7CE}', sansbold: '\u{1D7EC}', mono: '\u{1D7F6}',
+  double: '\u{1D7D8}', circled: '\u24EA', wide: '\uFF10',
+};
+
+function zkMap(s, kind) {
+  const up = ZK_MAPS[kind];
+  const low = String.fromCodePoint(up[0].codePointAt(0) + 26);
+  const dig = ZK_DIGITS[kind];
+  let out = '';
+  for (const ch of s) {
+    const c = ch.codePointAt(0);
+    if (c >= 65 && c <= 90) out += String.fromCodePoint(up[0].codePointAt(0) + (c - 65));
+    else if (c >= 97 && c <= 122) out += String.fromCodePoint(low.codePointAt(0) + (c - 97));
+    else if (c >= 48 && c <= 57 && dig) out += String.fromCodePoint(dig.codePointAt(0) + (c - 48));
+    else out += ch;
+  }
+  return out;
+}
+
+/* ---------------- adhkar sections (source: sunnah.com/hisn, Hisn al-Muslim) ---------------- */
+const ADH = {
+ "source": "sunnah.com/hisn (Hisn al-Muslim)",
+ "fetched": "2026-12-14",
+ "sections": [
+  {
+   "key": "morning",
+   "title": "أذكار الصباح",
+   "items": [
+    {
+     "n": 75,
+     "text": "(أعوذ بالله من الشيطان الرجيم)\n﴿اللّهُ لاَ إِلَـهَ إِلاَّ هُوَ الْحَيُّ الْقَيُّومُ\nلاَ تَأْخُذُهُ سِنَةٌ وَلاَ نَوْمٌ\nلَّهُ مَا فِي السَّمَاوَاتِ وَمَا فِي الأَرْضِ\nمَن ذَا الَّذِي يَشْفَعُ عِنْدَهُ إِلاَّ بِإِذْنِهِ\nيَعْلَمُ مَا بَيْنَ أَيْدِيهِمْ وَمَا خَلْفَهُمْ\nوَلاَ يُحِيطُونَ بِشَيْءٍ مِّنْ عِلْمِهِ إِلاَّ بِمَا شَاء\nوَسِعَ كُرْسِيُّهُ السَّمَاوَاتِ وَالأَرْضَ\nوَلاَ يَؤُودُهُ حِفْظُهُمَا\nوَهُوَ الْعَلِيُّ الْعَظِيمُ﴾",
+     "src": "حصن المسلم 75 — آية الكرسي، البقرة ٢:٢٥٥"
+    },
+    {
+     "n": 76,
+     "text": "بسم الله الرحمن الرحيم\n{ قُلْ هُوَ اللَّهُ أَحَدٌ *\nاللَّهُ الصَّمَدُ *\nلَمْ يَلِدْ وَلَمْ يُولَدْ * \nلَمْ يَكُن لَّهُ كُفُواً أَحَدٌ } \nبسم الله الرحمن الرحيم\n{ قُلْ أَعُوذُ بِرَبِّ الْفَلَقِ * \nمِن شَرِّ مَا خَلَقَ *\nوَمِن شَرِّ غَاسِقٍ إِذَا وَقَبَ * \nوَمِن شَرِّ النَّفَّاثَاتِ فِي الْعُقَدِ * \nوَمِن شَرِّ حَاسِدٍ إِذَا حَسَدَ } \nبسم الله الرحمن الرحيم\n{ قُلْ أَعُوذُ بِرَبِّ النَّاسِ * \nمَلِكِ النَّاسِ * \nإِلَهِ النَّاسِ *\nمِن شَرِّ الْوَسْوَاسِ الْخَنَّاسِ * \nالَّذِي يُوَسْوِسُ فِي صُدُورِ النَّاسِ *\nمِنَ الْجِنَّةِ وَالنَّاسِ }\n(ثلاث مرات)",
+     "src": "حصن المسلم 76 — الإخلاص والفلق والناس"
+    },
+    {
+     "n": 77,
+     "text": "أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ وَالْحَمْدُ لِلَّهِ،\nلاَ إِلَهَ إلاَّ اللَّهُ وَحْدَهُ لاَ شَرِيكَ لَهُ، \nلَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ،\nرَبِّ أَسْأَلُكَ خَيْرَ مَا فِي هَذَا الْيَوْمِ وَخَيرَ مَا بَعْدَهُ،\nوَأَعُوذُ بِكَ مِنْ شَرِّ مَا فِي هَذَا الْيَوْمِ وَشَرِّ مَا بَعْدَهُ،\nرَبِّ أَعُوذُ بِكَ مِنَ الْكَسَلِ وَسُوءِ الْكِبَرِ،\nرَبِّ أَعُوذُ بِكَ مِنْ عَذَابٍ فِي النَّارِ وَعَذَابٍ فِي القَـبْر.",
+     "src": "حصن المسلم 77"
+    },
+    {
+     "n": 79,
+     "text": "اللّهـمَّ أَنْتَ رَبِّـي لا إلهَ إلاّ أَنْتَ\nخَلَقْتَنـي وَأَنا عَبْـدُك \nوَأَنا عَلـى عَهْـدِكَ وَوَعْـدِكَ ما اسْتَـطَعْـت\nأَعـوذُ بِكَ مِنْ شَـرِّ ما صَنَـعْت\nأَبـوءُ لَـكَ بِنِعْـمَتِـكَ عَلَـيَّ\nوَأَبـوءُ بِذَنْـبي فَاغْفـِرْ لي\nفَإِنَّـهُ لا يَغْـفِرُ الذُّنـوبَ إِلاّ أَنْتَ",
+     "src": "حصن المسلم 79"
+    },
+    {
+     "n": 88,
+     "text": "يا حَـيُّ يا قَيّـومُ بِـرَحْمَـتِكِ أَسْتَـغـيث ،\nأَصْلِـحْ لي شَـأْنـي كُلَّـه ،\nوَلا تَكِلـني إِلى نَفْـسي طَـرْفَةَ عَـين",
+     "src": "حصن المسلم 88"
+    },
+    {
+     "n": 96,
+     "text": "أَسْتَغْفِرُ اللَّهَ وَأَتُوبُ إِلَيْهِ \n(مِائَةَ مَرَّةٍ فِي الْيَوْمِ)",
+     "src": "حصن المسلم 96"
+    }
+   ]
+  },
+  {
+   "key": "evening",
+   "title": "أذكار المساء",
+   "items": [
+    {
+     "n": 75,
+     "text": "(أعوذ بالله من الشيطان الرجيم)\n﴿اللّهُ لاَ إِلَـهَ إِلاَّ هُوَ الْحَيُّ الْقَيُّومُ\nلاَ تَأْخُذُهُ سِنَةٌ وَلاَ نَوْمٌ\nلَّهُ مَا فِي السَّمَاوَاتِ وَمَا فِي الأَرْضِ\nمَن ذَا الَّذِي يَشْفَعُ عِنْدَهُ إِلاَّ بِإِذْنِهِ\nيَعْلَمُ مَا بَيْنَ أَيْدِيهِمْ وَمَا خَلْفَهُمْ\nوَلاَ يُحِيطُونَ بِشَيْءٍ مِّنْ عِلْمِهِ إِلاَّ بِمَا شَاء\nوَسِعَ كُرْسِيُّهُ السَّمَاوَاتِ وَالأَرْضَ\nوَلاَ يَؤُودُهُ حِفْظُهُمَا\nوَهُوَ الْعَلِيُّ الْعَظِيمُ﴾",
+     "src": "حصن المسلم 75 — آية الكرسي، البقرة ٢:٢٥٥"
+    },
+    {
+     "n": 76,
+     "text": "بسم الله الرحمن الرحيم\n{ قُلْ هُوَ اللَّهُ أَحَدٌ *\nاللَّهُ الصَّمَدُ *\nلَمْ يَلِدْ وَلَمْ يُولَدْ * \nلَمْ يَكُن لَّهُ كُفُواً أَحَدٌ } \nبسم الله الرحمن الرحيم\n{ قُلْ أَعُوذُ بِرَبِّ الْفَلَقِ * \nمِن شَرِّ مَا خَلَقَ *\nوَمِن شَرِّ غَاسِقٍ إِذَا وَقَبَ * \nوَمِن شَرِّ النَّفَّاثَاتِ فِي الْعُقَدِ * \nوَمِن شَرِّ حَاسِدٍ إِذَا حَسَدَ } \nبسم الله الرحمن الرحيم\n{ قُلْ أَعُوذُ بِرَبِّ النَّاسِ * \nمَلِكِ النَّاسِ * \nإِلَهِ النَّاسِ *\nمِن شَرِّ الْوَسْوَاسِ الْخَنَّاسِ * \nالَّذِي يُوَسْوِسُ فِي صُدُورِ النَّاسِ *\nمِنَ الْجِنَّةِ وَالنَّاسِ }\n(ثلاث مرات)",
+     "src": "حصن المسلم 76 — الإخلاص والفلق والناس"
+    },
+    {
+     "n": 77,
+     "text": "أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ وَالْحَمْدُ لِلَّهِ،\nلاَ إِلَهَ إلاَّ اللَّهُ وَحْدَهُ لاَ شَرِيكَ لَهُ، \nلَهُ الْمُلْكُ وَلَهُ الْحَمْدُ وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ،\nرَبِّ أَسْأَلُكَ خَيْرَ مَا فِي هَذَا الْيَوْمِ وَخَيرَ مَا بَعْدَهُ،\nوَأَعُوذُ بِكَ مِنْ شَرِّ مَا فِي هَذَا الْيَوْمِ وَشَرِّ مَا بَعْدَهُ،\nرَبِّ أَعُوذُ بِكَ مِنَ الْكَسَلِ وَسُوءِ الْكِبَرِ،\nرَبِّ أَعُوذُ بِكَ مِنْ عَذَابٍ فِي النَّارِ وَعَذَابٍ فِي القَـبْر.",
+     "src": "حصن المسلم 77"
+    },
+    {
+     "n": 79,
+     "text": "اللّهـمَّ أَنْتَ رَبِّـي لا إلهَ إلاّ أَنْتَ\nخَلَقْتَنـي وَأَنا عَبْـدُك \nوَأَنا عَلـى عَهْـدِكَ وَوَعْـدِكَ ما اسْتَـطَعْـت\nأَعـوذُ بِكَ مِنْ شَـرِّ ما صَنَـعْت\nأَبـوءُ لَـكَ بِنِعْـمَتِـكَ عَلَـيَّ\nوَأَبـوءُ بِذَنْـبي فَاغْفـِرْ لي\nفَإِنَّـهُ لا يَغْـفِرُ الذُّنـوبَ إِلاّ أَنْتَ",
+     "src": "حصن المسلم 79"
+    },
+    {
+     "n": 88,
+     "text": "يا حَـيُّ يا قَيّـومُ بِـرَحْمَـتِكِ أَسْتَـغـيث ،\nأَصْلِـحْ لي شَـأْنـي كُلَّـه ،\nوَلا تَكِلـني إِلى نَفْـسي طَـرْفَةَ عَـين",
+     "src": "حصن المسلم 88"
+    },
+    {
+     "n": 96,
+     "text": "أَسْتَغْفِرُ اللَّهَ وَأَتُوبُ إِلَيْهِ \n(مِائَةَ مَرَّةٍ فِي الْيَوْمِ)",
+     "src": "حصن المسلم 96"
+    }
+   ]
+  },
+  {
+   "key": "sleep",
+   "title": "أذكار النوم",
+   "items": [
+    {
+     "n": 100,
+     "text": "((اللَّهُ لاَ إِلَهَ إِلاَّ هُوَ الْحَيُّ الْقَيُّومُ\nلاَ تَأْخُذُهُ سِنَةٌ وَلاَ نَوْمٌ\nلَّهُ مَا فِي السَّمَوَاتِ وَمَا فِي الأَرْضِ\nمَن ذَا الَّذِي يَشْفَعُ عِنْدَهُ إِلاَّ بِإِذْنِهِ\nيَعْلَمُ مَا بَيْنَ أَيْدِيهِمْ وَمَا خَلْفَهُمْ\nوَلاَ يُحِيطُونَ بِشَيْءٍ مِّنْ عِلْمِهِ إِلاَّ بِمَا شَاء\nوَسِعَ كُرْسِيُّهُ السَّمَوَاتِ وَالأَرْضَ\nوَلاَ يَؤُودُهُ حِفْظُهُمَا\nوَهُوَ الْعَلِيُّ الْعَظِيمُ))",
+     "src": "حصن المسلم 100 — آية الكرسي، البقرة ٢:٢٥٥"
+    },
+    {
+     "n": 101,
+     "text": "((ءامَنَ الرَّسُولُ بِمَا أُنزِلَ إِلَيْهِ مِن رَّبِّهِ وَالْمُؤْمِنُونَ \nكُلٌّ ءامَنَ بِاللهِ وَمَلآئِكَتِهِ وَكُتُبِهِ وَرُسُلِهِ\nلاَ نُفَرِّقُ بَيْنَ أَحَدٍ مِّن رُّسُلِهِ\nوَقَالُواْ سَمِعْنَا وَأَطَعْنَا\nغُفْرَانَكَ رَبَّنَا وَإِلَيْكَ الْمَصِيرُ {285}\nلاَ يُكَلِّفُ اللهُ نَفْسًا إِلاَّ وُسْعَهَا\nلَهَا مَا كَسَبَتْ وَعَلَيْهَا مَا اكْتَسَبَتْ\nرَبَّنَا لاَ تُؤَاخِذْنَا إِن نَّسِينَا أَوْ أَخْطَأْنَا\nرَبَّنَا وَلاَ تَحْمِلْ عَلَيْنَا إِصْرًا كَمَا حَمَلْتَهُ عَلَى الَّذِينَ مِن قَبْلِنَا\nرَبَّنَا وَلاَ تُحَمِّلْنَا مَا لاَ طَاقَةَ لَنَا بِهِ\nوَاعْفُ عَنَّا وَاغْفِرْ لَنَا وَارْحَمْنَآ\nأَنتَ مَوْلاَنَا فَانصُرْنَا عَلَى الْقَوْمِ الْكَافِرِينَ {286}))",
+     "src": "حصن المسلم 101 — خواتيم البقرة ٢:٢٨٥-٢٨٦"
+    },
+    {
+     "n": 103,
+     "text": "اللَّهُمَّ إِنَّكَ خَلَقْتَ نَفْسِي\nوَأَنْتَ تَوَفَّاهَا،\nلَكَ مَمَاتُهَا وَمَحْياهَا،\nإِنْ أَحْيَيْتَهَا فَاحْفَظْهَا،\nوَإِنْ أَمَتَّهَا فَاغْفِرْ لَهَا.\nاللَّهُمَّ إِنِّي أَسْأَلُكَ العَافِيَةَ",
+     "src": "حصن المسلم 103 — Muslim 4/2083"
+    },
+    {
+     "n": 104,
+     "text": "اللّهُـمَّ قِنـي عَذابَـكَ يَـوْمَ تَبْـعَثُ عِبـادَك .",
+     "src": "حصن المسلم 104"
+    }
+   ]
+  },
+  {
+   "key": "prayer",
+   "title": "أذكار بعد الصلاة",
+   "items": [
+    {
+     "n": 66,
+     "text": "أَسْـتَغْفِرُ الله (ثَلاثاً) \nاللّهُـمَّ أَنْـتَ السَّلامُ\nوَمِـنْكَ السَّلام\nتَبارَكْتَ يا ذا الجَـلالِ وَالإِكْـرام",
+     "src": "حصن المسلم 66 — Muslim 1/414"
+    },
+    {
+     "n": 67,
+     "text": "لا إلهَ إلاّ اللّهُ\nوحدَهُ لا شريكَ لهُ \nلهُ المُـلْكُ ولهُ الحَمْد \nوهوَ على كلّ شَيءٍ قَدير \nاللّهُـمَّ لا مانِعَ لِما أَعْطَـيْت \nوَلا مُعْطِـيَ لِما مَنَـعْت \nوَلا يَنْفَـعُ ذا الجَـدِّ مِنْـكَ الجَـد",
+     "src": "حصن المسلم 67 — Al-Bukhari 1/255"
+    },
+    {
+     "n": 68,
+     "text": "لا إلهَ إلاّ اللّه\nوحدَهُ لا شريكَ لهُ \nلهُ الملكُ ولهُ الحَمد \nوهوَ على كلّ شيءٍ قدير \nلا حَـوْلَ وَلا قـوَّةَ إِلاّ بِاللهِ \nلا إلهَ إلاّ اللّـه \nوَلا نَعْـبُـدُ إِلاّ إيّـاه\nلَهُ النِّعْـمَةُ وَلَهُ الفَضْل\nوَلَهُ الثَّـناءُ الحَـسَن \nلا إلهَ إلاّ اللّهُ \nمخْلِصـينَ لَـهُ الدِّينَ \nوَلَوْ كَـرِهَ الكـافِرون",
+     "src": "حصن المسلم 68 — Muslim 1/415"
+    },
+    {
+     "n": 69,
+     "text": "سُـبْحانَ اللهِ \nوالحَمْـدُ لله \nواللهُ أكْـبَر\n(ثلاثاً وثلاثين) \nلا إلهَ إلاّ اللّهُ\nوَحْـدَهُ لا شريكَ لهُ\nلهُ الملكُ ولهُ الحَمْد\nوهُوَ على كُلّ شَيءٍ قَـدير",
+     "src": "حصن المسلم 69 — Muslim 1/418"
+    },
+    {
+     "n": 72,
+     "text": "لاَ إِلَهَ إِلاَّ اللَّهُ\nوَحْدَهُ لاَ شَرِيكَ لَهُ\nلَهُ الْمُلْكُ وَلَهُ الْحَمْدُ\nيُحْيِي وَيُمِيتُ\nوَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ\n(عَشْرَ مَرّاتٍ بَعْدَ صَلاةِ الْمَغْرِبِ وَالصُّبْحِ)",
+     "src": "حصن المسلم 72 — At-Tirmidhi 5/515"
+    }
+   ]
+  }
+ ]
+};
+
+const ADH_SEC_LABEL = {
+  ar: { morning: 'أذكار الصباح', evening: 'أذكار المساء', sleep: 'أذكار النوم', prayer: 'أذكار بعد الصلاة' },
+  en: { morning: 'Morning adhkar', evening: 'Evening adhkar', sleep: 'Before sleep', prayer: 'After prayer' },
+  es: { morning: 'Adhkar de la mañana', evening: 'Adhkar de la tarde', sleep: 'Adhkar antes de dormir', prayer: 'Adhkar después de la oración' },
+  fr: { morning: 'Adhkar du matin', evening: 'Adhkar du soir', sleep: 'Adhkar du sommeil', prayer: 'Adhkar après la prière' },
+  hi: { morning: 'सुबह के अज़्कार', evening: 'शाम के अज़्कार', sleep: 'सोने के अज़्कार', prayer: 'नमाज़ के बाद के अज़्कार' },
+  zh: { morning: '晨间赞念', evening: '晚间赞念', sleep: '睡前赞念', prayer: '礼拜后赞念' },
+};
+
+function adhTitle(lang, s) {
+  const t2 = ADH_SEC_LABEL[lang] || ADH_SEC_LABEL.en;
+  return t2[s.key] || s.title;
+}
+
+const ADH_UI = {
+  ar: { menu: 'اختار القسم:', prev: '◀ السابق', next: 'التالي ▶', list: '☰ الأقسام', counter: '🔢 العداد',
+        note: 'الصباح والمساء نفس قائمة الأذكار، والصيغة المسائية مكتوبة في موضعها.',
+        arabicNote: '', pos: (i, n) => `${i + 1} من ${n}` },
+  en: { menu: 'Pick a section:', prev: '◀ Back', next: 'Next ▶', list: '☰ Sections', counter: '🔢 Counter',
+        note: 'Morning and evening share one list; the evening wording is given where the source has one.',
+        arabicNote: '', pos: (i, n) => `${i + 1} of ${n}` },
+  es: { menu: 'Elige una sección:', prev: '◀ Anterior', next: 'Siguiente ▶', list: '☰ Secciones', counter: '🔢 Contador',
+        note: '', arabicNote: 'El texto del dhikr está en árabe.', pos: (i, n) => `${i + 1} de ${n}` },
+  fr: { menu: 'Choisis une section :', prev: '◀ Précédent', next: 'Suivant ▶', list: '☰ Sections', counter: '🔢 Compteur',
+        note: '', arabicNote: 'Le texte du dhikr est en arabe.', pos: (i, n) => `${i + 1} sur ${n}` },
+  hi: { menu: 'कोई अनुभाग चुनिए:', prev: '◀ पिछला', next: 'अगला ▶', list: '☰ अनुभाग', counter: '🔢 काउंटर',
+        note: '', arabicNote: 'धिक्र का पाठ अरबी में है।', pos: (i, n) => `${n} में से ${i + 1}` },
+  zh: { menu: '选择一个分类：', prev: '◀ 上一个', next: '下一个 ▶', list: '☰ 分类', counter: '🔢 计数器',
+        note: '', arabicNote: '赞念原文为阿拉伯语。', pos: (i, n) => `第 ${i + 1} / ${n}` },
+};
+
+function adhL(lang) {
+  const u = ADH_UI[lang] || ADH_UI.en;
+  return {
+    btn: t(lang).adhBtn,
+    menu: u.menu, prev: u.prev, next: u.next, list: u.list, counter: u.counter,
+    note: u.note, arabicNote: u.arabicNote, pos: u.pos,
+  };
+}
+
+function adhMenu(lang) {
+  const L2 = adhL(lang);
+  const rows = ADH.sections.map((s) => [{ text: adhTitle(lang, s), callback_data: 'adh:s:' + s.key }]);
+  rows.push([{ text: L2.counter, callback_data: 'adh:back' }]);
+  return { text: L2.menu + '\n' + L2.note, kb: { inline_keyboard: rows } };
+}
+
+function adhItem(lang, key, idx) {
+  const L2 = adhL(lang);
+  const s = ADH.sections.find((x) => x.key === key) || ADH.sections[0];
+  const i = Math.max(0, Math.min(Number(idx) || 0, s.items.length - 1));
+  const it = s.items[i];
+  const note = L2.arabicNote ? '\n\n' + L2.arabicNote : '';
+  const text = `📖 ${adhTitle(lang, s)}\n\n${it.text}\n\n🔖 ${it.src}\n\n${L2.pos(i, s.items.length)}${note}`;
+  const nav = [];
+  if (i > 0) nav.push({ text: L2.prev, callback_data: `adh:i:${key}:${i - 1}` });
+  if (i < s.items.length - 1) nav.push({ text: L2.next, callback_data: `adh:i:${key}:${i + 1}` });
+  const rows = [];
+  if (nav.length) rows.push(nav);
+  rows.push([{ text: L2.list, callback_data: 'adh:menu' }]);
+  return { text, kb: { inline_keyboard: rows } };
+}
+
+function zkLabel(lang, st) {
+  const base = lang === 'en' ? st.en : st.ar;
+  return (st.risky ? '\u26A0\uFE0F ' : '') + base;
+}
+
+function zkKeyboard(lang, grp) {
+  const g = grp || 'ar';
+  const rows = [];
+  const items = ZK.filter((x) => x.grp === g);
+  for (let i = 0; i < items.length; i += 2) {
+    const row = [{ text: zkLabel(lang, items[i]), callback_data: 'zk:' + items[i].id }];
+    if (items[i + 1]) row.push({ text: zkLabel(lang, items[i + 1]), callback_data: 'zk:' + items[i + 1].id });
+    rows.push(row);
+  }
+  const grow = [];
+  for (const gr of ZK_GROUPS) {
+    const lab = lang === 'en' ? gr.en : gr.ar;
+    grow.push({ text: (gr.id === g ? '\u2022 ' : '') + lab, callback_data: 'zk:g:' + gr.id });
+  }
+  rows.push(grow.slice(0, 2));
+  if (grow.length > 2) rows.push(grow.slice(2));
+  return { inline_keyboard: rows };
+}
+
+function zkPreview(lang, text, grp) {
+  const S = t(lang);
+  const g = grp || 'ar';
+  const items = ZK.filter((x) => x.grp === g).slice(0, 6);
+  const lines = items.map((st, i) => `${i + 1}) ${st.fn(text)}${st.risky ? ' \u26A0\uFE0F' : ''}`);
+  return `${text}\n\n${lines.join('\n')}\n\n${S.zkSafe}\n\n${S.zkPick}`;
+}
+
+async function zkRemember(env, chatId, text) {
+  await run(env, 'INSERT INTO zakhrafa (bot_key, chat_id, last_text, updated_at) VALUES (?,?,?,?) ON CONFLICT(bot_key,chat_id) DO UPDATE SET last_text = excluded.last_text, updated_at = excluded.updated_at',
+    env.BOT_KEY, chatId, text.slice(0, 400), Date.now());
+}
+
+async function zkLast(env, chatId) {
+  const r = await q1(env, 'SELECT last_text FROM zakhrafa WHERE bot_key = ? AND chat_id = ?', env.BOT_KEY, chatId);
+  return r ? r.last_text : '';
+}
+
+async function zakhrafaAnswer(env, chatId, lang, text) {
+  const S = t(lang);
+  const v = String(text || '').trim();
+  if (!v) return sendText(env, chatId, S.zkAsk);
+  await zkRemember(env, chatId, v);
+  await bump(env, 'zk_made');
+  return sendText(env, chatId, zkPreview(lang, v, 'ar'), zkKeyboard(lang, 'ar'));
+}
+
+/* ---------------- tasbih counter ---------------- */
+const DHIKR = {
+  ar: ['سبحان الله وبحمده', 'سبحان الله العظيم', 'لا إله إلا الله', 'الله أكبر', 'أستغفر الله وأتوب إليه'],
+  en: ['SubhanAllah wa bihamdih', 'SubhanAllah al-Adheem', 'La ilaha illa Allah', 'Allahu Akbar', 'Astaghfirullah'],
+};
+
+function dayBefore(day) {
+  const d = new Date(day + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
+
+function tasbihKb(lang) {
+  const S = t(lang);
+  return { inline_keyboard: [
+    [
+      { text: S.tbBtnAdd, callback_data: 'tb:+' },
+      { text: S.tbBtnReset, callback_data: 'tb:0' },
+    ],
+    [{ text: adhL(lang).btn, callback_data: 'adh:menu' }],
+  ] };
+}
+
+function remindKb(lang) {
+  const S = t(lang);
+  return { inline_keyboard: [
+    [{ text: S.remind6, callback_data: 'tbrm:0600' }, { text: S.remind12, callback_data: 'tbrm:1200' }],
+    [{ text: S.remind20, callback_data: 'tbrm:2000' }, { text: S.remindOff, callback_data: 'tbrm:off' }],
+  ] };
+}
+
+function cairoNow() {
+  const now = new Date();
+  const hm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit', hour12: false }).format(now);
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now);
+  return { hm, day };
+}
+
+async function remindPass(env) {
+  const { hm, day } = cairoNow();
+  const bots = await q(env, "SELECT * FROM bots WHERE enabled = 1 AND kind = 'tasbih'");
+  for (const b of (bots.results || [])) {
+    const rows = await q(env, 'SELECT chat_id, count FROM tasbih WHERE bot_key = ? AND remind_hm = ? AND (last_remind_day IS NULL OR last_remind_day != ?)', b.key, hm, day);
+    for (const r of (rows.results || [])) {
+      const benv = botEnv(env, b);
+      const u = await q1(env, 'SELECT lang FROM users WHERE bot_key = ? AND chat_id = ?', b.key, r.chat_id);
+      const lang = (u && u.lang) || 'ar';
+      await sendText(benv, r.chat_id, t(lang).tbRemindPing(r.count || 0), tasbihKb(lang));
+      await run(env, 'UPDATE tasbih SET last_remind_day = ? WHERE bot_key = ? AND chat_id = ?', day, b.key, r.chat_id);
+      await bump(benv, 'remind_sent');
+    }
+  }
+}
+
+function tasbihText(lang, st) {
+  const S = t(lang);
+  const list = DHIKR[lang === 'en' ? 'en' : 'ar'];
+  const lines = [`🕌 ${list[st.count % list.length]}`];
+  if (lang !== 'ar' && lang !== 'en') lines.push(t(lang).noteArabic);
+  lines.push(S.tbToday(st.count));
+  lines.push(S.tbAll(st.total));
+  if ((st.streak || 0) > 1) lines.push(S.tbStreak(st.streak));
+  if (st.count && st.count % 100 === 0) lines.push(S.tbMilestone(st.count));
+  else if (st.count === 33 || st.count === 66) lines.push(S.tbKeep(st.count));
+  return lines.join('\n');
+}
+
+async function tasbihGet(env, chatId) {
+  const day = todayUTC();
+  let r = await q1(env, 'SELECT count, total, day, streak, last_day, remind_hm FROM tasbih WHERE bot_key = ? AND chat_id = ?', env.BOT_KEY, chatId);
+  if (!r) {
+    await run(env, 'INSERT OR IGNORE INTO tasbih (bot_key, chat_id, count, total, day, streak, last_day, updated_at) VALUES (?,?,0,0,?,0,NULL,?)', env.BOT_KEY, chatId, day, Date.now());
+    r = { count: 0, total: 0, day, streak: 0, last_day: null, remind_hm: null };
+  }
+  if (r.day !== day) {
+    await run(env, 'UPDATE tasbih SET count = 0, day = ? WHERE bot_key = ? AND chat_id = ?', day, env.BOT_KEY, chatId);
+    r.count = 0;
+    r.day = day;
+  }
+  return r;
+}
+
+async function tasbihAdd(env, chatId) {
+  const day = todayUTC();
+  const r = await tasbihGet(env, chatId);
+  let streak = r.streak || 0;
+  if (r.last_day !== day) streak = (r.last_day === dayBefore(day)) ? streak + 1 : 1;
+  await run(env, 'UPDATE tasbih SET count = count + 1, total = total + 1, streak = ?, last_day = ?, updated_at = ? WHERE bot_key = ? AND chat_id = ?',
+    streak, day, Date.now(), env.BOT_KEY, chatId);
+  await bump(env, 'tasbih_add');
+  return tasbihGet(env, chatId);
+}
+
+async function tasbihReset(env, chatId) {
+  await tasbihGet(env, chatId);
+  await run(env, 'UPDATE tasbih SET count = 0, updated_at = ? WHERE bot_key = ? AND chat_id = ?', Date.now(), env.BOT_KEY, chatId);
+  await bump(env, 'tasbih_reset');
+  return tasbihGet(env, chatId);
+}
+
+async function tasbihShow(env, chatId, lang) {
+  const st = await tasbihGet(env, chatId);
+  let text = tasbihText(lang, st);
+  let kb = tasbihKb(lang);
+  if (st.count === 3 && !st.remind_hm) {
+    text += '\n\n' + t(lang).tbAskRemind;
+    kb = remindKb(lang);
+  }
+  if (st.count && st.count % 100 === 0) {
+    const sp = await sponsorLine(env, lang);
+    if (sp) { text += '\n\n' + sp.text; kb = mergeKb(kb, sp.kb); }
+  }
+  return sendText(env, chatId, text, kb);
+}
+
+/* ---------------- per-kind start copy ---------------- */
+const KIND_WELCOME = {
+  ar: {
+    saver: (f) => `ابعتلي لينك فيديو من تيك توك أو إكس وأنا أرجّعهولك هنا من غير علامة مائية.\n\nلو الطريق المباشر فشل، التنزيل بيمر على خدمة تحويل عامة بتاخد لينك الفيديو بس.`,
+    azkar: (f) => `أذكار الصباح والمساء والنوم، كارت كارت، عشان تقراها بتركيز.`,
+    currency: (f) => `ابعت أي تحويل وأنا أحسبه على طول، بأسعار محدّثة يومياً.`,
+    units: (f) => `حوّل أي وحدة في ثانية: «10 كيلو بالميل»، «100 فهرنهايت بالسيليزي».`,
+    prayer: (f) => `ابعت اسم مدينتك وأنا أجبلك مواعيد الصلاة النهاردة والصلاة الجاية بعد كام.`,
+    weather: (f) => `ابعت اسم أي مدينة وأنا أقولك الطقس دلوقتي والحرارة العليا والصغرى.`,
+    qr: (f) => `ابعت أي نص أو لينك وأنا أرجّعلك كود QR جاهز.`,
+    tasbih: (f) => `اضغط الزر وكل تسبيحة بتتحسب لوحدها، والعداد بيفضل معاك.`,
+    zakhrafa: (f) => `أهلاً${f ? ' ' + f : ''} 👋\n\nابعت أي كلمة أو جملة وأنا أرجّعهالك مزخرفة بأكتر من شكل، تختار اللي يعجبك وتنسخه على طول.\n\nمجاني.`,
+  },
+  es: {
+    tasbih: (f) => `Pulsa el botón y cada tasbih se cuenta solo. El total se queda contigo.`,
+    zakhrafa: (f) => `Hola${f ? ' ' + f : ''} 👋\n\nEnvía cualquier palabra o frase y te la devuelvo con varios estilos decorativos; elige uno y cópialo donde quieras.\n\nEs gratis.`,
+  },
+  fr: {
+    tasbih: (f) => `Appuie sur le bouton et chaque tasbih se compte tout seul. Le total reste avec toi.`,
+    zakhrafa: (f) => `Salut${f ? ' ' + f : ''} 👋\n\nEnvoie un mot ou une phrase et je te la rends avec plusieurs styles décoratifs ; choisis-en un et copie-le partout.\n\nC'est gratuit.`,
+  },
+  hi: {
+    tasbih: (f) => `बटन दबाइए और हर तस्बीह अपने आप गिनी जाएगी। कुल जोड़ आपके पास रहेगा।`,
+    zakhrafa: (f) => `नमस्ते${f ? ' ' + f : ''} 👋\n\nकोई शब्द या वाक्य भेजिए और मैं उसे कई सजावटी अंदाज़ में लौटा दूँगा; एक चुनिए और कहीं भी कॉपी कीजिए।\n\nमुफ़्त।`,
+  },
+  zh: {
+    tasbih: (f) => `按下按钮，每一遍赞念都会自动记上，总数一直保存在你这里。`,
+    zakhrafa: (f) => `你好${f ? ' ' + f : ''} 👋\n\n发一个词或一句话，我用多种花样样式回给你；挑一个，随便复制到哪里。\n\n免费。`,
+  },
+  en: {
+    saver: (f) => `Send me a TikTok or X video link and I'll send the file back here, no watermark.\n\nIf the direct route fails, the download goes through a public resolver that only gets the video link.`,
+    azkar: (f) => `Morning, evening and sleep remembrances, one card at a time.`,
+    currency: (f) => `Send any conversion and I'll do the math, daily rates.`,
+    units: (f) => `Convert any unit in a second: 10 km to miles, 100 F to C.`,
+    prayer: (f) => `Send your city and I'll give you today's prayer times and how long until the next one.`,
+    weather: (f) => `Send any city and I'll tell you the weather now, plus today's high and low.`,
+    qr: (f) => `Send any text or link and I'll send back a QR code.`,
+    tasbih: (f) => `Tap the button and every tasbih counts itself. The count stays with you.`,
+    zakhrafa: (f) => `Hey${f ? ' ' + f : ''} 👋\n\nSend any word or sentence and I will give it back in several fancy styles; pick one and copy it anywhere.\n\nFree.`,
+  },
+};
+
+function welcomeFor(lang, kind) {
+  const table = KIND_WELCOME[lang] || KIND_WELCOME.en;
+  const fn = table[kind] || table.saver;
+  return fn('');
+}
+
+/* ---------------- saver flow ---------------- */
+async function onLink(env, chatId, user, lang, found) {
+  const S = t(lang);
+  if (found.platform === 'instagram' || found.platform === 'youtube' || found.platform === 'facebook' || found.platform === 'pinterest' || found.platform === 'reddit') {
+    await bump(env, 'unsupported_' + found.platform);
+    return sendText(env, chatId, S.unsupported);
+  }
+  const quota = await takeQuota(env, user);
+  if (!quota.ok) {
+    await bump(env, 'quota_block');
+    return sendText(env, chatId, quota.reason === 'user' ? S.quotaUser(USER_DAILY) : S.quotaGlobal);
+  }
+  await sendText(env, chatId, S.working);
+  const started = Date.now();
+  try {
+    const media = await resolveLink(found);
+    if (!media || !media.url) throw new Error('no_media');
+    const out = await uploadToTelegram(env, chatId, media, lang);
+    await bump(env, 'dl_' + found.platform);
+    if (out.sent) {
+      await bump(env, 'dl');
+      const downloads = (await readCounters(env, todayUTC())).dl || 0;
+      const sponsor = await maybeSponsor(env, lang, downloads);
+      if (sponsor) {
+        await sendText(env, chatId, `${t(lang).sponsorTag}: ${sponsor.text}`, sponsorKeyboard(env, sponsor));
+      } else {
+        await sendText(env, chatId, S.share, shareKeyboard(env, lang, env.BOT_USERNAME));
+      }
+    }
+    await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
+      env.BOT_KEY, Date.now(), chatId, found.platform, out.sent ? 1 : 0, Date.now() - started, out.big ? 'big' : 'ok:' + (out.via || '-'));
+  } catch (e) {
+    await bump(env, 'fail_' + found.platform);
+    await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
+      env.BOT_KEY, Date.now(), chatId, found.platform, 0, Date.now() - started, String(e.message || e).slice(0, 80));
+    await sendText(env, chatId, S.failed);
+  }
+}
+
+/* ---------------- sponsor after any answer ---------------- */
+async function afterAnswer(env, chatId, lang) {
+  await bump(env, 'ans');
+  const n = (await readCounters(env, todayUTC())).ans || 0;
+  const sp = await maybeSponsor(env, lang, n);
+  if (sp) return sendText(env, chatId, `${t(lang).sponsorTag}: ${sp.text}`, sponsorKeyboard(env, sp));
+  return null;
+}
+
+/* ---------------- routing by kind ---------------- */
+
+// Minimal QR encoder (byte mode, EC level M, versions 1-15). No dependencies.
+// Structure follows the classic reference implementation: a function-module
+// grid is computed first, data is placed in the remaining modules, then each
+// mask is applied and scored.
+
+const RS_BLOCKS = {
+  1: [[1, 26, 16]],
+  2: [[1, 44, 28]],
+  3: [[1, 70, 44]],
+  4: [[2, 50, 32]],
+  5: [[2, 67, 43]],
+  6: [[4, 43, 27]],
+  7: [[4, 49, 31]],
+  8: [[2, 60, 38], [2, 61, 39]],
+  9: [[3, 58, 36], [2, 59, 37]],
+  10: [[4, 69, 43], [1, 70, 44]],
+  11: [[1, 80, 50], [4, 81, 51]],
+  12: [[6, 58, 36], [2, 59, 37]],
+  13: [[8, 59, 37], [1, 60, 38]],
+  14: [[4, 64, 40], [5, 65, 41]],
+  15: [[5, 65, 41], [5, 66, 42]],
+};
+
+const ALIGN = {
+  1: [], 2: [6, 18], 3: [6, 22], 4: [6, 26], 5: [6, 30], 6: [6, 34],
+  7: [6, 22, 38], 8: [6, 24, 42], 9: [6, 26, 46], 10: [6, 28, 50],
+  11: [6, 30, 54], 12: [6, 32, 58], 13: [6, 34, 62], 14: [6, 26, 46, 66],
+  15: [6, 26, 48, 70],
+};
+
+const EC_BITS_M = 0; // EC level M -> format bits 00
+
+function dataCapacityBytes(version) {
+  let data = 0;
+  for (const g of RS_BLOCKS[version]) data += g[0] * g[2];
+  const overheadBits = 4 + (version <= 9 ? 8 : 16);
+  return Math.floor((data * 8 - overheadBits) / 8);
+}
+
+function pickVersion(len) {
+  for (let v = 1; v <= 15; v++) if (dataCapacityBytes(v) >= len) return v;
+  return null;
+}
+
+function gfMul(a, b) {
+  let r = 0;
+  for (let i = 7; i >= 0; i--) {
+    r = ((r << 1) ^ ((r >>> 7) * 0x11d)) & 0xff;
+    if ((b >>> i) & 1) r ^= a;
+  }
+  return r & 0xff;
+}
+
+function gfPow2(i) {
+  let v = 1;
+  for (let k = 0; k < i; k++) v = gfMul(v, 2);
+  return v;
+}
+
+function rsGenerator(degree) {
+  let poly = [1];
+  for (let i = 0; i < degree; i++) {
+    const alpha = gfPow2(i);
+    const next = new Array(poly.length + 1).fill(0);
+    for (let j = 0; j < poly.length; j++) {
+      next[j] ^= poly[j];
+      next[j + 1] ^= gfMul(poly[j], alpha);
+    }
+    poly = next;
+  }
+  return poly;
+}
+
+function rsRemainder(data, degree) {
+  const gen = rsGenerator(degree);
+  const res = new Array(degree).fill(0);
+  for (const b of data) {
+    const factor = b ^ res[0];
+    res.shift();
+    res.push(0);
+    for (let i = 0; i < degree; i++) res[i] ^= gfMul(gen[i + 1], factor);
+  }
+  return res;
+}
+
+function buildCodewords(bytes, version) {
+  const groups = RS_BLOCKS[version];
+  let dataCw = 0;
+  for (const g of groups) dataCw += g[0] * g[2];
+
+  const bits = [];
+  const push = (val, len) => { for (let i = len - 1; i >= 0; i--) bits.push((val >>> i) & 1); };
+  push(4, 4);
+  push(bytes.length, version <= 9 ? 8 : 16);
+  for (const b of bytes) push(b, 8);
+  const capBits = dataCw * 8;
+  for (let i = 0; i < 4 && bits.length < capBits; i++) bits.push(0);
+  while (bits.length % 8 !== 0) bits.push(0);
+  const dataBytes = [];
+  for (let i = 0; i < bits.length; i += 8) {
+    let v = 0;
+    for (let j = 0; j < 8; j++) v = (v << 1) | bits[i + j];
+    dataBytes.push(v);
+  }
+  const pad = [0xec, 0x11];
+  let p = 0;
+  while (dataBytes.length < dataCw) { dataBytes.push(pad[p % 2]); p++; }
+
+  const blocks = [];
+  let off = 0;
+  for (const g of groups) {
+    for (let i = 0; i < g[0]; i++) {
+      const d = dataBytes.slice(off, off + g[2]);
+      off += g[2];
+      blocks.push({ d, ec: rsRemainder(d, g[1] - g[2]) });
+    }
+  }
+  const out = [];
+  const maxData = Math.max(...blocks.map((b) => b.d.length));
+  for (let i = 0; i < maxData; i++) for (const b of blocks) if (i < b.d.length) out.push(b.d[i]);
+  const ecLen = blocks[0].ec.length;
+  for (let i = 0; i < ecLen; i++) for (const b of blocks) out.push(b.ec[i]);
+  return out;
+}
+
+function drawFunctionPatterns(version) {
+  const size = version * 4 + 17;
+  const m = [];
+  const fn = [];
+  for (let i = 0; i < size; i++) { m.push(new Array(size).fill(0)); fn.push(new Array(size).fill(false)); }
+  const setF = (x, y, v) => { m[y][x] = v; fn[y][x] = true; };
+
+  // timing
+  for (let i = 0; i < size; i++) {
+    setF(6, i, i % 2 === 0 ? 1 : 0);
+    setF(i, 6, i % 2 === 0 ? 1 : 0);
+  }
+  // finders + separators
+  const finder = (cx, cy) => {
+    for (let dy = -4; dy <= 4; dy++) {
+      for (let dx = -4; dx <= 4; dx++) {
+        const x = cx + dx, y = cy + dy;
+        if (x < 0 || y < 0 || x >= size || y >= size) continue;
+        const dist = Math.max(Math.abs(dx), Math.abs(dy));
+        setF(x, y, dist === 2 || dist === 4 ? 0 : 1);
+      }
+    }
+  };
+  finder(3, 3); finder(size - 4, 3); finder(3, size - 4);
+
+  // alignment
+  const pos = ALIGN[version];
+  for (const cy of pos) {
+    for (const cx of pos) {
+      if ((cx === 6 && cy === 6) || (cx === 6 && cy === size - 7) || (cx === size - 7 && cy === 6)) continue;
+      for (let dy = -2; dy <= 2; dy++) {
+        for (let dx = -2; dx <= 2; dx++) {
+          const dist = Math.max(Math.abs(dx), Math.abs(dy));
+          setF(cx + dx, cy + dy, dist === 1 ? 0 : 1);
+        }
+      }
+    }
+  }
+  // reserve format areas (values written later)
+  for (let i = 0; i <= 8; i++) { if (i !== 6) { setF(i, 8, 0); setF(8, i, 0); } }
+  for (let i = 0; i < 8; i++) { setF(size - 1 - i, 8, 0); setF(8, size - 1 - i, 0); }
+  // version info (v >= 7)
+  if (version >= 7) {
+    let rem = version;
+    for (let i = 0; i < 12; i++) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+    const bits = (version << 12) | rem;
+    for (let i = 0; i < 18; i++) {
+      const bit = (bits >>> i) & 1;
+      const a = size - 11 + (i % 3), b = Math.floor(i / 3);
+      setF(a, b, bit);
+      setF(b, a, bit);
+    }
+  }
+  return { m, fn, size };
+}
+
+function drawFormatBits(m, mask) {
+  const size = m.length;
+  const data = (EC_BITS_M << 3) | mask;
+  let rem = data;
+  for (let i = 0; i < 10; i++) rem = (rem << 1) ^ ((rem >>> 9) * 0x537);
+  const bits = (((data << 10) | rem) ^ 0x5412) & 0x7fff;
+  for (let i = 0; i <= 5; i++) m[i][8] = (bits >>> i) & 1;
+  m[7][8] = (bits >>> 6) & 1;
+  m[8][8] = (bits >>> 7) & 1;
+  m[8][7] = (bits >>> 8) & 1;
+  for (let i = 9; i < 15; i++) m[8][14 - i] = (bits >>> i) & 1;
+  for (let i = 0; i < 8; i++) m[8][size - 1 - i] = (bits >>> i) & 1;
+  for (let i = 8; i < 15; i++) m[size - 15 + i][8] = (bits >>> i) & 1;
+  m[size - 8][8] = 1;
+}
+
+function placeData(m, fn, codewords) {
+  const size = m.length;
+  let i = 0;
+  const total = codewords.length * 8;
+  for (let right = size - 1; right >= 1; right -= 2) {
+    if (right === 6) right = 5;
+    for (let vert = 0; vert < size; vert++) {
+      for (let j = 0; j < 2; j++) {
+        const x = right - j;
+        const upward = ((right + 1) & 2) === 0;
+        const y = upward ? size - 1 - vert : vert;
+        if (!fn[y][x] && i < total) {
+          m[y][x] = (codewords[i >>> 3] >>> (7 - (i & 7))) & 1;
+          i++;
+        }
+      }
+    }
+  }
+}
+
+function maskFn(mask, x, y) {
+  switch (mask) {
+    case 0: return (x + y) % 2 === 0;
+    case 1: return y % 2 === 0;
+    case 2: return x % 3 === 0;
+    case 3: return (x + y) % 3 === 0;
+    case 4: return (Math.floor(y / 2) + Math.floor(x / 3)) % 2 === 0;
+    case 5: return ((x * y) % 2) + ((x * y) % 3) === 0;
+    case 6: return (((x * y) % 2) + ((x * y) % 3)) % 2 === 0;
+    case 7: return (((x + y) % 2) + ((x * y) % 3)) % 2 === 0;
+  }
+  return false;
+}
+
+function penalty(m) {
+  const size = m.length;
+  let score = 0;
+  for (let y = 0; y < size; y++) {
+    let run = 1;
+    for (let x = 1; x < size; x++) {
+      if (m[y][x] === m[y][x - 1]) run++;
+      else { if (run >= 5) score += 3 + (run - 5); run = 1; }
+    }
+    if (run >= 5) score += 3 + (run - 5);
+  }
+  for (let x = 0; x < size; x++) {
+    let run = 1;
+    for (let y = 1; y < size; y++) {
+      if (m[y][x] === m[y - 1][x]) run++;
+      else { if (run >= 5) score += 3 + (run - 5); run = 1; }
+    }
+    if (run >= 5) score += 3 + (run - 5);
+  }
+  for (let y = 0; y < size - 1; y++) {
+    for (let x = 0; x < size - 1; x++) {
+      const v = m[y][x];
+      if (v === m[y][x + 1] && v === m[y + 1][x] && v === m[y + 1][x + 1]) score += 3;
+    }
+  }
+  const pat1 = [1, 0, 1, 1, 1, 0, 1, 0, 0, 0, 0];
+  const pat2 = [0, 0, 0, 0, 1, 0, 1, 1, 1, 0, 1];
+  const match = (get, i, pat) => {
+    for (let k = 0; k < 11; k++) if (get(i + k) !== pat[k]) return false;
+    return true;
+  };
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x + 11 <= size; x++) {
+      if (match((k) => m[y][k], x, pat1) || match((k) => m[y][k], x, pat2)) score += 40;
+    }
+  }
+  for (let x = 0; x < size; x++) {
+    for (let y = 0; y + 11 <= size; y++) {
+      if (match((k) => m[k][x], y, pat1) || match((k) => m[k][x], y, pat2)) score += 40;
+    }
+  }
+  let dark = 0;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) dark += m[y][x];
+  const pct = (dark * 100) / (size * size);
+  score += Math.floor(Math.abs(pct - 50) / 5) * 10;
+  return score;
+}
+
+function qrMatrix(text, forcedMask) {
+  const bytes = Array.from(new TextEncoder().encode(text));
+  const version = pickVersion(bytes.length);
+  if (!version) return null;
+  const codewords = buildCodewords(bytes, version);
+  const { m: base, fn, size } = drawFunctionPatterns(version);
+
+  const masks = forcedMask === undefined ? [0, 1, 2, 3, 4, 5, 6, 7] : [forcedMask];
+  let best = null;
+  for (const mask of masks) {
+    const m = base.map((row) => row.slice());
+    placeData(m, fn, codewords);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) if (!fn[y][x] && maskFn(mask, x, y)) m[y][x] ^= 1;
+    }
+    drawFormatBits(m, mask);
+    const score = penalty(m);
+    if (!best || score < best.score) best = { score, matrix: m, mask, version };
+  }
+  return best;
+}
+
+// --- PNG ------------------------------------------------------------------
+function crc32(buf) {
+  let crc = 0xffffffff;
+  for (let n = 0; n < buf.length; n++) {
+    let c = (crc ^ buf[n]) & 0xff;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    crc = c ^ (crc >>> 8);
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type, data) {
+  const len = new Uint8Array(4);
+  new DataView(len.buffer).setUint32(0, data.length);
+  const typeBytes = new TextEncoder().encode(type);
+  const body = new Uint8Array(typeBytes.length + data.length);
+  body.set(typeBytes, 0);
+  body.set(data, typeBytes.length);
+  const crc = new Uint8Array(4);
+  new DataView(crc.buffer).setUint32(0, crc32(body));
+  const out = new Uint8Array(4 + body.length + 4);
+  out.set(len, 0);
+  out.set(body, 4);
+  out.set(crc, 4 + body.length);
+  return out;
+}
+
+async function qrPng(text, scale = 6, border = 4) {
+  const res = qrMatrix(text);
+  if (!res) return null;
+  const m = res.matrix;
+  const size = m.length;
+  const dim = (size + border * 2) * scale;
+  const raw = new Uint8Array((dim + 1) * dim);
+  for (let y = 0; y < dim; y++) {
+    const rowStart = y * (dim + 1);
+    raw[rowStart] = 0;
+    const my = Math.floor(y / scale) - border;
+    for (let x = 0; x < dim; x++) {
+      const mx = Math.floor(x / scale) - border;
+      let dark = 0;
+      if (my >= 0 && mx >= 0 && my < size && mx < size) dark = m[my][mx] ? 1 : 0;
+      raw[rowStart + 1 + x] = dark ? 0 : 255;
+    }
+  }
+  const cs = new CompressionStream("deflate");
+  const writer = cs.writable.getWriter();
+  writer.write(raw);
+  writer.close();
+  const compressed = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+  const ihdr = new Uint8Array(13);
+  const dv = new DataView(ihdr.buffer);
+  dv.setUint32(0, dim);
+  dv.setUint32(4, dim);
+  ihdr[8] = 8;
+  ihdr[9] = 0;
+  const sig = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+  const parts = [sig, pngChunk("IHDR", ihdr), pngChunk("IDAT", compressed), pngChunk("IEND", new Uint8Array(0))];
+  let total = 0;
+  for (const p of parts) total += p.length;
+  const png = new Uint8Array(total);
+  let o = 0;
+  for (const p of parts) { png.set(p, o); o += p.length; }
+  return { png, version: res.version, mask: res.mask, size };
+}
+
+const QR_MAX_BYTES = 400;
+
+/* ---------------- prayer, weather, qr ---------------- */
+async function getJSON(url, signal) {
+  const r = await fetch(url, { headers: { 'user-agent': UA, accept: 'application/json' }, signal });
+  if (!r.ok) throw new Error('http ' + r.status);
+  return await r.json();
+}
+
+// Minutes since midnight in a named timezone, so "next prayer" is measured in the
+// city's own clock rather than the Worker's UTC.
+function minutesInTZ(tz) {
+  try {
+    const s = new Date().toLocaleTimeString('en-GB', { timeZone: tz, hour12: false, hour: '2-digit', minute: '2-digit' });
+    const parts = s.split(':').map(Number);
+    if (parts.length >= 2 && !isNaN(parts[0]) && !isNaN(parts[1])) return parts[0] * 60 + parts[1];
+  } catch (e) { /* fall through */ }
+  const d = new Date();
+  return d.getUTCHours() * 60 + d.getUTCMinutes();
+}
+
+async function prayerAnswer(env, chatId, lang, text) {
+  const S = t(lang);
+  const trimmed = String(text || '').trim();
+  const cityKey = 'prayer_city_' + chatId;
+  const cacheKey = 'prayer_cache_' + chatId;
+  let city = trimmed;
+  if (!city || city === '/now') city = await getConfig(env, cityKey, '');
+  if (!city) return sendText(env, chatId, S.prayerAsk);
+
+  let cache = null;
+  try { cache = JSON.parse(await getConfig(env, cacheKey, 'null')); } catch (e) { cache = null; }
+  let data = (cache && cache.city === city && Date.now() - cache.ts < 6 * 3600 * 1000) ? cache.data : null;
+
+  if (!data) {
+    const url = 'https://api.aladhan.com/v1/timingsByAddress?method=5&address=' + encodeURIComponent(city);
+    let j = null;
+    try { j = await withTimeout((signal) => getJSON(url, signal), 8000); } catch (e) { j = null; }
+    const timings = j && j.data && j.data.timings;
+    if (!timings) {
+      await bump(env, 'prayer_notfound');
+      return sendText(env, chatId, S.prayerNotFound);
+    }
+    data = {
+      timings,
+      tz: (j.data.meta && j.data.meta.timezone) || 'UTC',
+      date: (j.data.date && j.data.date.readable) || '',
+    };
+    await setConfig(env, cityKey, city);
+    await setConfig(env, cacheKey, JSON.stringify({ city, ts: Date.now(), data }));
+  }
+
+  const order = [
+    ['Fajr', S.prayerFajr], ['Dhuhr', S.prayerDhuhr], ['Asr', S.prayerAsr],
+    ['Maghrib', S.prayerMaghrib], ['Isha', S.prayerIsha],
+  ];
+  const lines = [S.prayerHeader(city, data.date)];
+  const mins = [];
+  for (const pair of order) {
+    const raw = String(data.timings[pair[0]] || '').slice(0, 5);
+    lines.push(pair[1] + ' ' + raw);
+    const parts = raw.split(':').map(Number);
+    if (parts.length === 2 && !isNaN(parts[0]) && !isNaN(parts[1])) mins.push({ name: pair[1], at: parts[0] * 60 + parts[1] });
+  }
+  const nowMin = minutesInTZ(data.tz);
+  let next = mins.find((p) => p.at >= nowMin) || null;
+  if (!next && mins.length) next = { name: mins[0].name, at: mins[0].at + 24 * 60 };
+  if (next) {
+    const diff = Math.max(0, next.at - nowMin);
+    const h = Math.floor(diff / 60), m = diff % 60;
+    lines.push(h > 0 ? S.prayerNext(next.name, h, m) : S.prayerNextShort(next.name, m));
+  }
+  return sendText(env, chatId, lines.join('\n'));
+}
+
+function weatherCond(lang, code) {
+  const c = Number(code);
+  const ar = lang === 'ar';
+  if (c === 0) return ar ? '☀️ صافي' : '☀️ Clear';
+  if (c <= 3) return ar ? '⛅ غايم جزئياً' : '⛅ Partly cloudy';
+  if (c <= 48) return ar ? '🌫️ شبورة' : '🌫️ Fog';
+  if (c <= 57) return ar ? '🌦️ رذاذ' : '🌦️ Drizzle';
+  if (c <= 67) return ar ? '🌧️ مطر' : '🌧️ Rain';
+  if (c <= 77) return ar ? '🌨️ تلج' : '🌨️ Snow';
+  if (c <= 82) return ar ? '🌧️ زخات مطر' : '🌧️ Showers';
+  if (c <= 86) return ar ? '🌨️ زخات تلج' : '🌨️ Snow showers';
+  if (c <= 99) return ar ? '⛈️ رعد وبرق' : '⛈️ Thunderstorm';
+  return ar ? '❓' : '❓';
+}
+
+function weatherText(S, lang, d) {
+  const place = d.country ? d.name + ', ' + d.country : d.name;
+  return [
+    place,
+    weatherCond(lang, d.code),
+    S.weatherTemp + ': ' + d.temp + '°C',
+    S.weatherHum + ': ' + d.hum + '%',
+    S.weatherWind + ': ' + d.wind + ' km/h',
+    S.weatherHigh + ': ' + d.high + '°C',
+    S.weatherLow + ': ' + d.low + '°C',
+  ].join('\n');
+}
+
+async function weatherAnswer(env, chatId, lang, text) {
+  const S = t(lang);
+  const trimmed = String(text || '').trim();
+  const cityKey = 'weather_city_' + chatId;
+  const cacheKey = 'weather_cache_' + chatId;
+  let city = trimmed;
+  if (!city || city === '/now') city = await getConfig(env, cityKey, '');
+  if (!city) return sendText(env, chatId, S.weatherAsk);
+
+  let cache = null;
+  try { cache = JSON.parse(await getConfig(env, cacheKey, 'null')); } catch (e) { cache = null; }
+  if (cache && cache.city === city && Date.now() - cache.ts < 30 * 60 * 1000) {
+    return sendText(env, chatId, weatherText(S, lang, cache.data));
+  }
+
+  const gurl = 'https://geocoding-api.open-meteo.com/v1/search?count=1&language=' + (lang === 'ar' ? 'ar' : 'en') + '&name=' + encodeURIComponent(city);
+  let geo = null;
+  try { geo = await withTimeout((signal) => getJSON(gurl, signal), 8000); } catch (e) { geo = null; }
+  const place = geo && geo.results && geo.results[0];
+  if (!place) {
+    await bump(env, 'weather_notfound');
+    return sendText(env, chatId, S.weatherNotFound);
+  }
+
+  const furl = 'https://api.open-meteo.com/v1/forecast?current=temperature_2m,relative_humidity_2m,wind_speed_10m,weather_code&daily=temperature_2m_max,temperature_2m_min&timezone=auto'
+    + '&latitude=' + place.latitude + '&longitude=' + place.longitude;
+  let fc = null;
+  try { fc = await withTimeout((signal) => getJSON(furl, signal), 8000); } catch (e) { fc = null; }
+  if (!fc || !fc.current || !fc.daily) {
+    await bump(env, 'weather_fail');
+    return sendText(env, chatId, S.weatherErr);
+  }
+
+  const data = {
+    name: place.name || city,
+    country: place.country || '',
+    temp: fc.current.temperature_2m,
+    hum: fc.current.relative_humidity_2m,
+    wind: fc.current.wind_speed_10m,
+    code: fc.current.weather_code,
+    high: (fc.daily.temperature_2m_max || [])[0],
+    low: (fc.daily.temperature_2m_min || [])[0],
+  };
+  await setConfig(env, cityKey, city);
+  await setConfig(env, cacheKey, JSON.stringify({ city, ts: Date.now(), data }));
+  return sendText(env, chatId, weatherText(S, lang, data));
+}
+
+async function qrAnswer(env, chatId, lang, text) {
+  const S = t(lang);
+  const v = String(text || '').trim();
+  if (!v) return sendText(env, chatId, S.qrAsk);
+  // The image is built here and sent as bytes: the payload never leaves the Worker.
+  if (new TextEncoder().encode(v).length > QR_MAX_BYTES) {
+    await bump(env, 'qr_toolong');
+    return sendText(env, chatId, S.qrTooLong);
+  }
+  let out = null;
+  try { out = await qrPng(v); } catch (e) { out = null; }
+  if (!out) {
+    await bump(env, 'qr_toolong');
+    return sendText(env, chatId, S.qrTooLong);
+  }
+  const form = new FormData();
+  form.append('chat_id', String(chatId));
+  form.append('photo', new Blob([out.png], { type: 'image/png' }), 'qr.png');
+  const caption = v.slice(0, 60);
+  if (caption) form.append('caption', caption);
+  const r = await tgForm(env, 'sendPhoto', form);
+  if (!r.ok) {
+    await bump(env, 'qr_fail');
+    return sendText(env, chatId, S.qrBusy);
+  }
+  await bump(env, 'qr_ok');
+  return r;
+}
+
+async function onMessage(env, msg) {
+  const chatId = msg.chat.id;
+  const user = await getUser(env, chatId, msg.from);
+  const kind = env.BOT_KIND || 'saver';
+  let lang = user.lang || env.BOT_LANG || 'en';
+  if (!langOk(kind, lang)) lang = 'en';
+  const text = (msg.text || msg.caption || '').trim();
+  // First contact on a bot that offers languages: ask once, then never again.
+  if (kind !== 'contact' && !Number(user.lang_chosen) && langsFor(kind).length > 1 && /^\/start/.test(text)) {
+    await bump(env, 'lang_ask');
+    return sendText(env, chatId, t(lang).langAsk, langKb(kind));
+  }
+  if (!text) {
+    if (kind === 'tasbih') return tasbihShow(env, chatId, lang);
+    return sendText(env, chatId, t(lang).notALink);
+  }
+  if (kind === 'contact') {
+    const S2 = t(lang);
+    const owner = String((await getConfig(env, 'owner', '')) || '');
+    if (!owner) {
+      if (/^\/start/.test(text)) {
+        await setConfig(env, 'owner', chatId);
+        return sendText(env, chatId, S2.ctReady);
+      }
+      return sendText(env, chatId, S2.ctStart);
+    }
+    if (String(chatId) === owner) {
+      const n = await getConfig(env, 'count', '0');
+      return sendText(env, chatId, S2.ctOwner(n));
+    }
+    const from = msg.from || {};
+    const who = (from.first_name || '') + (from.username ? ' @' + from.username : '') + '\nid: ' + chatId;
+    await sendText(env, owner, S2.ctHead(who, text));
+    const cur = parseInt(await getConfig(env, 'count', '0'), 10) || 0;
+    await setConfig(env, 'count', cur + 1);
+    await bump(env, 'contact_msg');
+    return sendText(env, chatId, S2.ctThanks);
+  }
+  if (text.startsWith('/')) return onCommand(env, chatId, user, lang, text);
+
+  if (kind === 'saver') {
+    const found = detect(text);
+    if (!found) return sendText(env, chatId, t(lang).notALink);
+    return onLink(env, chatId, user, lang, found);
+  }
+  if (kind === 'azkar') {
+    await azkarOnText(env, chatId, lang, text);
+    return afterAnswer(env, chatId, lang);
+  }
+  if (kind === 'currency') {
+    await currencyAnswer(env, chatId, lang, text);
+    return afterAnswer(env, chatId, lang);
+  }
+  if (kind === 'prayer') {
+    await prayerAnswer(env, chatId, lang, text);
+    return afterAnswer(env, chatId, lang);
+  }
+  if (kind === 'weather') {
+    await weatherAnswer(env, chatId, lang, text);
+    return afterAnswer(env, chatId, lang);
+  }
+  if (kind === 'qr') {
+    await qrAnswer(env, chatId, lang, text);
+    return afterAnswer(env, chatId, lang);
+  }
+  if (kind === 'units') {
+    await sendText(env, chatId, unitsAnswer(lang, text));
+    return afterAnswer(env, chatId, lang);
+  }
+  if (kind === 'zakhrafa') {
+    await zakhrafaAnswer(env, chatId, lang, text);
+    return afterAnswer(env, chatId, lang);
+  }
+  if (kind === 'tasbih') {
+    const low = text.trim().toLowerCase();
+    if (/^(تصفير|صفّر|reset)$/.test(low)) {
+      await tasbihReset(env, chatId);
+      return tasbihShow(env, chatId, lang);
+    }
+    // A brand new person who types instead of tapping gets one line saying what this is,
+    // and that message counts as their first tasbih so the counter is already on screen.
+    const before = await tasbihGet(env, chatId);
+    const firstEver = (before.total || 0) === 0;
+    const st = await tasbihAdd(env, chatId);
+    if (firstEver) return sendText(env, chatId, t(lang).tbFirstText + '\n\n' + tasbihText(lang, st), tasbihKb(lang));
+    return tasbihShow(env, chatId, lang);
+  }
+  return sendText(env, chatId, t(lang).notALink);
+}
+
+async function onCommand(env, chatId, user, lang, text) {
+  const S = t(lang);
+  const [cmd, ...rest] = text.split(/\s+/);
+  const arg = rest.join(' ').trim();
+  const kind = env.BOT_KIND || 'saver';
+  switch (cmd) {
+    case '/start': return onStart(env, chatId, user, lang, arg);
+    case '/help': {
+      const extra = {
+        azkar: lang === 'en' ? '\n\nSend "morning" or "evening" for a set, or /azkar for the list.' : '\n\nابعت "صباح" أو "مساء" لأي مجموعة، أو /azkar للقائمة.',
+        currency: lang === 'en' ? '\n\nSend: 100 USD to EGP' : '\n\nابعت: 100 دولار بالجنيه',
+        units: lang === 'en' ? '\n\nSend: 10 km to miles' : '\n\nابعت: 10 كيلو بالميل',
+        zakhrafa: lang === 'en' ? '\n\nSend any word and pick a style.' : '\n\nابعت أي كلمة واختار الشكل.',
+      }[kind] || '';
+      if (kind === 'tasbih') return sendText(env, chatId, S.tbHelp);
+      return sendText(env, chatId, S.help + extra);
+    }
+    case '/tasbih': return tasbihShow(env, chatId, lang);
+    case '/remind': {
+      if (kind !== 'tasbih') return sendText(env, chatId, S.help);
+      const st = await tasbihGet(env, chatId);
+      const hm = await q1(env, 'SELECT remind_hm FROM tasbih WHERE bot_key = ? AND chat_id = ?', env.BOT_KEY, chatId);
+      const line = hm && hm.remind_hm ? S.tbRemindSet(hm.remind_hm) : S.tbAskRemind;
+      return sendText(env, chatId, tasbihText(lang, st) + '\n\n' + line, remindKb(lang));
+    }
+    case '/reset': {
+      if (kind !== 'tasbih') return sendText(env, chatId, S.help);
+      await tasbihReset(env, chatId);
+      return sendText(env, chatId, S.tbResetDone, tasbihKb(lang));
+    }
+    case '/lang': {
+      if (langsFor(kind).length < 2) return sendText(env, chatId, S.langSet);
+      return sendText(env, chatId, S.langAsk, langKb(kind));
+    }
+    case '/quota': {
+      const c = (user.day === todayUTC()) ? (user.day_count || 0) : 0;
+      return sendText(env, chatId, S.quotaLeft(Math.max(0, USER_DAILY - c)));
+    }
+    case '/share': return sendText(env, chatId, S.share, shareKeyboard(env, lang, env.BOT_USERNAME));
+    case '/myid': return sendText(env, chatId, `chat_id: ${chatId}\nbot: ${env.BOT_KEY}`);
+    case '/sources': {
+      if (!isAdmin(env, chatId)) return sendText(env, chatId, 'nope');
+      const rows = await q(env, "SELECT ref_src, COUNT(*) AS n FROM users WHERE bot_key = ? AND ref_src IS NOT NULL AND ref_src != '' GROUP BY ref_src ORDER BY n DESC LIMIT 20", env.BOT_KEY);
+      const list = (rows.results || []).map(r => `${r.ref_src}: ${r.n}`).join('\n');
+      return sendText(env, chatId, list || 'no source tags yet');
+    }
+    case '/azkar': {
+      const m = azkarMenu(lang);
+      return sendText(env, chatId, m.text, m.kb);
+    }
+    case '/stats': {
+      if (!isAdmin(env, chatId)) return sendText(env, chatId, 'nope');
+      return sendText(env, chatId, await statsText(env));
+    }
+    case '/sponsor': {
+      if (!isAdmin(env, chatId)) return sendText(env, chatId, 'nope');
+      return sponsorAdmin(env, chatId, arg);
+    }
+    case '/promo': {
+      if (!isAdmin(env, chatId)) return sendText(env, chatId, 'nope');
+      if (!arg) return sendText(env, chatId, 'promo: ' + (await getConfig(env, 'promo', '-')) + '\n/promo <text>  |  /promo off');
+      if (arg === 'off') { await setConfig(env, 'promo', ''); return sendText(env, chatId, 'promo off'); }
+      await setConfig(env, 'promo', arg);
+      return sendText(env, chatId, 'promo set');
+    }
+    default: return sendText(env, chatId, S.help);
+  }
+}
+
+const FAMILY_LABELS = {
+  tasbih: ['عدّاد التسبيح', 'Tasbih counter'],
+  'az-ar': ['الأذكار', 'Adhkar'],
+  prayer: ['مواعيد الصلاة', 'Prayer times'],
+};
+
+function mergeKb(a, b) {
+  if (!a) return b || null;
+  if (!b) return a;
+  return { inline_keyboard: [...(a.inline_keyboard || []), ...(b.inline_keyboard || [])] };
+}
+
+async function familyKeyboard(env, lang) {
+  const rows = [];
+  const list = await q(env, "SELECT key, username FROM bots WHERE enabled = 1 AND key IN ('tasbih','az-ar','prayer') AND username IS NOT NULL AND username != '' ORDER BY key");
+  for (const b of (list.results || [])) {
+    const lab = FAMILY_LABELS[b.key];
+    if (!lab) continue;
+    rows.push([{ text: (lang === 'en' ? lab[1] : lab[0]), url: 'https://t.me/' + b.username }]);
+  }
+  return rows.length ? { inline_keyboard: rows } : null;
+}
+
+async function onStart(env, chatId, user, lang, payload) {
+  const S = t(lang);
+  if (payload) {
+    if (/^r\d+$/.test(payload)) {
+      const ref = Number(payload.slice(1));
+      if (ref && ref !== chatId && !user.referred_by) {
+        await run(env, 'UPDATE users SET referred_by = ? WHERE bot_key = ? AND chat_id = ?', ref, env.BOT_KEY, chatId);
+        await bump(env, 'referral');
+      }
+    } else if (/^[A-Za-z0-9_-]{1,32}$/.test(payload)) {
+      // Every link we hand out carries ?start=<tag>, so the users table says where a person came from.
+      await run(env, 'UPDATE users SET ref_src = ? WHERE bot_key = ? AND chat_id = ?', payload.toLowerCase(), env.BOT_KEY, chatId);
+      await bump(env, 'ref_tag');
+    }
+  }
+  await bump(env, 'start');
+  const kind = env.BOT_KIND || 'saver';
+  const welcome = welcomeFor(lang, kind);
+  const promo = await getConfig(env, 'promo', '');
+  if (kind === 'tasbih') {
+    const st = await tasbihGet(env, chatId);
+    const sp = (await chatSponsor(env, chatId, lang)) || (await sponsorLine(env, lang));
+    // The dua is a request, never a condition: nothing checks it and nothing gates on it.
+    const parts = [welcome, S.tbDua, promo, tasbihText(lang, st)];
+    if (sp) parts.push(sp.text);
+    const body = parts.filter(Boolean).join('\n\n');
+    return sendText(env, chatId, body, mergeKb(tasbihKb(lang), sp ? sp.kb : null));
+  }
+  // The dua goes on the tasbih and zakhrafa welcomes only, never on the others for now.
+  const dua = kind === 'zakhrafa' ? S.tbDua : null;
+  const body = [welcome, dua, promo].filter(Boolean).join('\n\n');
+  let kb = shareKeyboard(env, lang, env.BOT_USERNAME, welcome);
+  if (kind === 'saver') kb = mergeKb(kb, await familyKeyboard(env, lang));
+  return sendText(env, chatId, body, kb);
+}
+
+async function onCallback(env, cq) {
+  const data = cq.data || '';
+  const kindCb = env.BOT_KIND || 'saver';
+  const cbUser = await getUser(env, cq.message.chat.id, cq.from);
+  let lang = cbUser.lang || env.BOT_LANG || 'en';
+  if (!langOk(kindCb, lang)) lang = 'en';
+  if (data.startsWith('lg:')) {
+    const pick = data.slice(3);
+    if (!langOk(kindCb, pick)) return;
+    const chatId2 = cq.message.chat.id;
+    await run(env, 'UPDATE users SET lang = ?, lang_chosen = 1 WHERE bot_key = ? AND chat_id = ?', pick, env.BOT_KEY, chatId2);
+    await bump(env, 'lang_pick_' + pick);
+    const S3 = t(pick);
+    if (kindCb === 'tasbih') {
+      const st = await tasbihGet(env, chatId2);
+      const sp = (await chatSponsor(env, chatId2, pick)) || (await sponsorLine(env, pick));
+      const parts = [S3.langSet, welcomeFor(pick, kindCb), S3.tbDua, tasbihText(pick, st)];
+      if (sp) parts.push(sp.text);
+      return sendText(env, chatId2, parts.filter(Boolean).join('\n\n'), mergeKb(tasbihKb(pick), sp ? sp.kb : null));
+    }
+    return sendText(env, chatId2, S3.langSet + '\n\n' + welcomeFor(pick, kindCb));
+  }
+  if (data.startsWith('az:')) {
+    const [, set, idx] = data.split(':');
+    if (set === 'menu') {
+      const m = azkarMenu(lang);
+      return tg(env, 'editMessageText', { chat_id: cq.message.chat.id, message_id: cq.message.message_id, text: m.text, reply_markup: m.kb });
+    }
+    const v = azkarView(lang, set, Number(idx) || 0);
+    return tg(env, 'editMessageText', { chat_id: cq.message.chat.id, message_id: cq.message.message_id, text: v.text, reply_markup: v.kb });
+  }
+  if (data === 'adh:menu') {
+    const m = adhMenu(lang);
+    return tg(env, 'editMessageText', { chat_id: cq.message.chat.id, message_id: cq.message.message_id, text: m.text, reply_markup: m.kb });
+  }
+  if (data === 'adh:back') {
+    const chatId = cq.message.chat.id;
+    const st = await tasbihGet(env, chatId);
+    return tg(env, 'editMessageText', { chat_id: chatId, message_id: cq.message.message_id, text: tasbihText(lang, st), reply_markup: tasbihKb(lang) });
+  }
+  if (data.startsWith('adh:s:') || data.startsWith('adh:i:')) {
+    const parts = data.split(':');
+    const key = parts[2];
+    const idx = data.startsWith('adh:i:') ? Number(parts[3]) || 0 : 0;
+    const v = adhItem(lang, key, idx);
+    return tg(env, 'editMessageText', { chat_id: cq.message.chat.id, message_id: cq.message.message_id, text: v.text, reply_markup: v.kb });
+  }
+  if (data.startsWith('tb:')) {
+    const chatId = cq.message.chat.id;
+    const st = data === 'tb:0' ? await tasbihReset(env, chatId) : await tasbihAdd(env, chatId);
+    let text = tasbihText(lang, st);
+    let kb = tasbihKb(lang);
+    if (st.count === 3 && !st.remind_hm) {
+      text += '\n\n' + t(lang).tbAskRemind;
+      kb = remindKb(lang);
+    }
+    if (st.count && st.count % 100 === 0) {
+      const sp = await sponsorLine(env, lang);
+      if (sp) { text += '\n\n' + sp.text; kb = mergeKb(kb, sp.kb); }
+    }
+    return tg(env, 'editMessageText', { chat_id: chatId, message_id: cq.message.message_id, text, reply_markup: kb });
+  }
+  if (data.startsWith('zk:')) {
+    const chatId = cq.message.chat.id;
+    const last = await zkLast(env, chatId);
+    if (data.startsWith('zk:g:')) {
+      const grp = data.slice(5);
+      if (!last) return sendText(env, chatId, t(lang).zkAsk);
+      return tg(env, 'editMessageText', { chat_id: chatId, message_id: cq.message.message_id, text: zkPreview(lang, last, grp), reply_markup: zkKeyboard(lang, grp) });
+    }
+    const st = ZK.find((x) => x.id === data.slice(3));
+    if (!st || !last) return sendText(env, chatId, t(lang).zkAsk);
+    return tg(env, 'editMessageText', { chat_id: chatId, message_id: cq.message.message_id, text: st.fn(last), reply_markup: zkKeyboard(lang, st.grp) });
+  }
+  if (data.startsWith('tbrm:')) {
+    const chatId = cq.message.chat.id;
+    const v = data.slice(5);
+    const st = await tasbihGet(env, chatId);
+    let note;
+    if (v === 'off') {
+      await run(env, 'UPDATE tasbih SET remind_hm = NULL WHERE bot_key = ? AND chat_id = ?', env.BOT_KEY, chatId);
+      note = t(lang).tbRemindOff;
+    } else {
+      const hm = v.slice(0, 2) + ':' + v.slice(2);
+      await run(env, 'UPDATE tasbih SET remind_hm = ? WHERE bot_key = ? AND chat_id = ?', hm, env.BOT_KEY, chatId);
+      note = t(lang).tbRemindSet(hm);
+    }
+    return tg(env, 'editMessageText', { chat_id: chatId, message_id: cq.message.message_id, text: tasbihText(lang, st) + '\n\n' + note, reply_markup: tasbihKb(lang) });
+  }
+  if (data === 'lang') {
+    const next = lang === 'ar' ? 'en' : 'ar';
+    await run(env, 'UPDATE users SET lang = ? WHERE bot_key = ? AND chat_id = ?', next, env.BOT_KEY, cq.message.chat.id);
+    return sendText(env, cq.message.chat.id, t(next).langSet);
+  }
+  return null;
+}
+
+async function handleUpdate(env, update) {
+  try {
+    if (update.message) return await onMessage(env, update.message);
+    if (update.callback_query) {
+      await tg(env, 'answerCallbackQuery', { callback_query_id: update.callback_query.id });
+      return await onCallback(env, update.callback_query);
+    }
+  } catch (e) {
+    console.log('update_error', String((e && e.message) || e));
+  }
+}
+
+async function statsText(env) {
+  const day = todayUTC();
+  const c = await readCounters(env, day);
+  const totalUsers = (await q1(env, 'SELECT COUNT(*) AS n FROM users WHERE bot_key = ?', env.BOT_KEY))?.n || 0;
+  const activeToday = (await q1(env, 'SELECT COUNT(*) AS n FROM users WHERE bot_key = ? AND day = ? AND day_count > 0', env.BOT_KEY, day))?.n || 0;
+  const allTime = (await q1(env, 'SELECT SUM(n) AS n FROM counters WHERE bot_key = ?', env.BOT_KEY))?.n || 0;
+  return [
+    `bot: ${env.BOT_KEY} (${env.BOT_KIND})`,
+    `users total: ${totalUsers}`,
+    `users active today: ${activeToday}`,
+    `starts today: ${c.start || 0}`,
+    `answers today: ${c.ans || 0}`,
+    `downloads today: ${c.dl || 0}`,
+    `tiktok today: ${c.dl_tiktok || 0}`,
+    `x today: ${c.dl_x || 0}`,
+    `quota blocks today: ${c.quota_block || 0}`,
+    `referrals today: ${c.referral || 0}`,
+    `sponsor impressions today: ${c.sponsor_impr || 0}`,
+    `sponsor clicks today: ${c.sponsor_click || 0}`,
+    `all counters all time: ${allTime}`,
+  ].join('\n');
+}
+
+/* ---------------- http surface ---------------- */
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data, null, 2), { status, headers: { 'content-type': 'application/json' } });
+}
+
+async function sha256hex(s) {
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hookSecret(env, key) {
+  return sha256hex('wh:' + (env.SETUP_KEY || '') + ':' + key).then(h => h.slice(0, 40));
+}
+
+async function loadBot(env, key) {
+  return q1(env, 'SELECT * FROM bots WHERE key = ? AND enabled = 1', key);
+}
+
+function botEnv(env, bot) {
+  return Object.assign({}, env, {
+    BOT_KEY: bot.key,
+    BOT_TOKEN: bot.token,
+    BOT_USERNAME: bot.username || '',
+    BOT_KIND: bot.kind || 'saver',
+    BOT_LANG: bot.lang || 'en',
+  });
+}
+
+async function registerBot(env, { key, token, kind, lang, name }) {
+  await run(env,
+    'INSERT INTO bots (key, token, kind, lang, name, enabled, created_at) VALUES (?,?,?,?,?,1,?) ' +
+    'ON CONFLICT(key) DO UPDATE SET token = excluded.token, kind = excluded.kind, lang = excluded.lang, name = excluded.name, enabled = 1',
+    key, token, kind || 'saver', lang || 'en', name || key, Date.now());
+  const benv = Object.assign({}, env, { BOT_KEY: key, BOT_TOKEN: token, BOT_KIND: kind || 'saver', BOT_LANG: lang || 'en' });
+  const me = await tg(benv, 'getMe', {});
+  if (me.ok) await run(env, 'UPDATE bots SET username = ? WHERE key = ?', me.result.username || '', key);
+  return { key, username: me.ok ? me.result.username : null };
+}
+
+async function setHook(env, key, origin) {
+  const bot = await loadBot(env, key);
+  if (!bot) throw new Error('unknown bot ' + key);
+  const secret = await hookSecret(env, key);
+  const benv = botEnv(env, bot);
+  const hook = await tg(benv, 'setWebhook', {
+    url: origin + '/hook/' + key,
+    secret_token: secret,
+    allowed_updates: ['message', 'callback_query'],
+    drop_pending_updates: true,
+  });
+  return { ok: hook.ok, description: hook.description || null, url: origin + '/hook/' + key };
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const p = url.pathname;
+
+    if (p === '/health') {
+      const bots = (await q(env, 'SELECT key, kind, lang, username FROM bots WHERE enabled = 1')).results || [];
+      const users = (await q(env, 'SELECT bot_key, COUNT(*) AS n FROM users GROUP BY bot_key')).results || [];
+      const day = todayUTC();
+      const today = (await q(env, 'SELECT bot_key, metric, n FROM counters WHERE day = ?', day)).results || [];
+      const byBot = {};
+      for (const b of bots) byBot[b.key] = { ...b, users: 0, today: {} };
+      for (const u of users) if (byBot[u.bot_key]) byBot[u.bot_key].users = u.n;
+      for (const c of today) if (byBot[c.bot_key]) byBot[c.bot_key].today[c.metric] = c.n;
+      return json({ ok: true, version: VERSION, day, bots: Object.values(byBot) });
+    }
+
+    if (p === '/admin/bot') {
+      if (!env.SETUP_KEY || url.searchParams.get('key') !== env.SETUP_KEY) return json({ ok: false, error: 'forbidden' }, 403);
+      const key = url.searchParams.get('bot');
+      const token = url.searchParams.get('token');
+      if (!key || !token) return json({ ok: false, error: 'bot and token required' }, 400);
+      const reg = await registerBot(env, {
+        key, token,
+        kind: url.searchParams.get('kind') || 'saver',
+        lang: url.searchParams.get('lang') || 'en',
+        name: url.searchParams.get('name') || key,
+      });
+      const hook = await setHook(env, key, url.origin);
+      return json({ ok: hook.ok, bot: reg, hook });
+    }
+
+    if (p === '/setup') {
+      if (!env.SETUP_KEY || url.searchParams.get('key') !== env.SETUP_KEY) return json({ ok: false, error: 'forbidden' }, 403);
+      const key = url.searchParams.get('bot');
+      if (!key) return json({ ok: false, error: 'bot required' }, 400);
+      return json(await setHook(env, key, url.origin));
+    }
+
+    if (p.startsWith('/c/')) {
+      const key = p.slice(3);
+      const bot = await loadBot(env, key);
+      if (!bot) return new Response('unknown bot', { status: 404 });
+      const benv = botEnv(env, bot);
+      await bump(benv, 'sponsor_click');
+      const target = await getConfig(benv, 'sponsor_url', '');
+      if (!/^https?:\/\//.test(target)) return new Response('no sponsor link set', { status: 404 });
+      return Response.redirect(target, 302);
+    }
+
+    if (p.startsWith('/hook/')) {
+      const key = p.slice(6);
+      const bot = await loadBot(env, key);
+      if (!bot) return json({ ok: false, error: 'unknown bot' }, 404);
+      const benv = botEnv(env, bot);
+      const secret = await hookSecret(env, key);
+      if (env.SETUP_KEY && (request.headers.get('x-telegram-bot-api-secret-token') || '') !== secret) {
+        return json({ ok: false, error: 'bad secret' }, 403);
+      }
+      if (!benv.BOT_USERNAME) {
+        const me = await tg(benv, 'getMe', {});
+        if (me.ok) {
+          benv.BOT_USERNAME = me.result.username || '';
+          await run(env, 'UPDATE bots SET username = ? WHERE key = ?', benv.BOT_USERNAME, key);
+        }
+      }
+      let update = {};
+      try { update = await request.json(); } catch (e) { return json({ ok: true, ignored: true }); }
+      await handleUpdate(benv, update);
+      return json({ ok: true });
+    }
+
+    return new Response('bot platform ' + VERSION, { status: 200 });
+  },
+
+  async scheduled(event, env) {
+    const cutoff = Date.now() - 30 * 24 * 3600 * 1000;
+    await run(env, 'DELETE FROM events WHERE ts < ?', cutoff);
+    try { await remindPass(env); } catch (e) { console.log('remind_error', String((e && e.message) || e)); }
+  },
+};
