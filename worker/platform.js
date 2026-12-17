@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.25';
+const VERSION = '1.0.26';
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
 const GLOBAL_DAILY = 3500;
@@ -904,12 +904,24 @@ async function resolveX(url) {
 }
 
 async function resolveDirect(url) {
-  let head;
+  let ctype = '';
+  let len = 0;
   try {
-    head = await fetch(url, { method: 'HEAD', headers: { 'user-agent': UA }, redirect: 'follow' });
-  } catch (e) { head = null; }
-  const ctype = (head && head.headers.get('content-type')) || '';
-  const len = Number((head && head.headers.get('content-length')) || 0);
+    const head = await fetch(url, { method: 'HEAD', headers: { 'user-agent': UA }, redirect: 'follow' });
+    ctype = head.headers.get('content-type') || '';
+    len = Number(head.headers.get('content-length') || 0);
+  } catch (e) { ctype = ''; }
+  if (!/^(video|image|audio)\//.test(ctype)) {
+    // some hosts refuse HEAD or answer with a generic type; sniff one byte with a ranged GET
+    try {
+      const r = await fetch(url, { method: 'GET', headers: { 'user-agent': UA, range: 'bytes=0-0' }, redirect: 'follow' });
+      const ct = r.headers.get('content-type') || '';
+      if (/^(video|image|audio)\//.test(ct)) ctype = ct;
+      const m = (r.headers.get('content-range') || '').match(/\/(\d+)$/);
+      if (m) len = Number(m[1]) || len;
+      try { if (r.body) await r.body.cancel(); } catch (e2) {}
+    } catch (e) {}
+  }
   if (ctype.startsWith('video/')) return { kind: 'video', url, size: len || null, title: '' };
   if (ctype.startsWith('image/')) return { kind: 'image', url, size: len || null, title: '' };
   if (ctype.startsWith('audio/')) return { kind: 'audio', url, size: len || null, title: '' };
@@ -1819,6 +1831,7 @@ async function onLink(env, chatId, user, lang, found) {
     else if (/^x_deleted|^x_unavailable|^x_http_404/.test(reason)) msg = S.xGone;
     else if (/^x_protected/.test(reason)) msg = S.xPrivate;
     else if (/^x_not_a_tweet/.test(reason)) msg = S.xNotTweet;
+    else if (/^direct_unsupported|^unsupported_platform/.test(reason)) msg = S.unsupported;
     await sendText(env, chatId, msg);
   }
 }
