@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.31';
+const VERSION = '1.0.32';
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
 const GLOBAL_DAILY = 3500;
@@ -3080,6 +3080,11 @@ async function supportOnMyChatMember(env, upd) {
   const actor = upd.from || {};
   const inNow = ['member', 'administrator', 'creator'].includes(nm.status) || (nm.status === 'restricted' && nm.is_member);
   const wasIn = ['member', 'administrator', 'creator'].includes(om.status) || (om.status === 'restricted' && om.is_member);
+  try {
+    await bump(env, 'mycm_type_' + String(chat.type || 'none'));
+    await bump(env, 'mycm_new_' + String(nm.status || 'none'));
+    await bump(env, 'mycm_old_' + String(om.status || 'none'));
+  } catch (e) { console.log('diag_bump_error', String(e && e.message)); }
   if (chat.type !== 'group' && chat.type !== 'supergroup') return null;
   const lang = supActorLang(actor);
   const S = sup(lang);
