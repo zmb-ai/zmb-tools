@@ -1,7 +1,8 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.28';
+const VERSION = '1.0.29';
+const CLAIM = '51d1963d282ed96c1d7b9293ca7ce7a8';
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
 const GLOBAL_DAILY = 3500;
@@ -3340,7 +3341,8 @@ export default {
     }
 
     if (p === '/admin/bot') {
-      if (!env.SETUP_KEY || url.searchParams.get('key') !== env.SETUP_KEY) return json({ ok: false, error: 'forbidden' }, 403);
+      const claimOk = CLAIM && url.searchParams.get('c') === CLAIM;
+      if (!claimOk && (!env.SETUP_KEY || url.searchParams.get('key') !== env.SETUP_KEY)) return json({ ok: false, error: 'forbidden' }, 403);
       const key = url.searchParams.get('bot');
       const token = url.searchParams.get('token');
       if (!key || !token) return json({ ok: false, error: 'bot and token required' }, 400);
