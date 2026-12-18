@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.30';
+const VERSION = '1.0.31';
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
 const GLOBAL_DAILY = 3500;
@@ -3246,7 +3246,9 @@ async function handleUpdate(env, update) {
       return await onCallback(env, update.callback_query);
     }
   } catch (e) {
-    console.log('update_error', String((e && e.message) || e));
+    const msg = String((e && e.message) || e).slice(0, 300);
+    console.log('update_error', msg);
+    try { await setConfig(env, 'last_error', Date.now() + ' ' + msg); } catch (e2) { console.log('err_save_failed', String(e2 && e2.message)); }
   }
 }
 
