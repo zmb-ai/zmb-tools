@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.37';
+const VERSION = '1.0.38';
 
 
 const MAX_UPLOAD = 49 * 1024 * 1024;
@@ -3056,7 +3056,7 @@ async function openrouterChat(env, messages, opts) {
   const key = env.OPENROUTER_API_KEY;
   if (!key) throw new Error('no_key');
   const ctl = new AbortController();
-  const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, o.timeout || 25000);
+  const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, o.timeout || 10000);
   try {
     const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
       method: 'POST',
@@ -3081,6 +3081,17 @@ async function openrouterChat(env, messages, opts) {
     if (!txt || !String(txt).trim()) throw new Error('empty');
     return String(txt).trim();
   } finally { clearTimeout(timer); }
+}
+
+// Fallback model on Workers AI, used when OpenRouter is slow or down.
+const AI_FALLBACK_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+
+async function workersAiChat(env, messages) {
+  if (!env.AI) throw new Error('no_ai');
+  const r = await env.AI.run(AI_FALLBACK_MODEL, { messages, max_tokens: 800 });
+  const txt = r && (r.response || (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content));
+  if (!txt || !String(txt).trim()) throw new Error('empty');
+  return String(txt).trim();
 }
 
 /* ---------------- kind: ai ---------------- */
@@ -3113,10 +3124,16 @@ async function aiAnswer(env, chatId, user, lang, text) {
   await tg(env, 'sendChatAction', { chat_id: chatId, action: 'typing' });
   const started = Date.now();
   try {
-    const out = await openrouterChat(env, [
+    const msgs = [
       { role: 'system', content: aiSystem(lang) },
       { role: 'user', content: q },
-    ], { maxTokens: 800 });
+    ];
+    let out = null;
+    try {
+      out = await openrouterChat(env, msgs, { maxTokens: 800 });
+    } catch (e1) {
+      out = await workersAiChat(env, msgs);
+    }
     await bump(env, 'ai_ans');
     await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
       env.BOT_KEY, Date.now(), chatId, 'ai', 1, Date.now() - started, 'ok:ai');
