@@ -3107,13 +3107,44 @@ function aiSystem(lang) {
       'ولو كتب بالفصحى ردّ بفصحى بسيطة، ولو كتب بالإنجليزي ردّ بالإنجليزي. ' +
       'جاوب على السؤال في أول سطر، وبعدها التفاصيل لو محتاجة. من غير مقدمات ولا «بالطبع» ولا حشو. ' +
       'استخدم أمثلة قريبة من حياته المصرية لما يفيد. لو السؤال ناقص اسأل سؤال توضيحي واحد بس. ' +
+      'لو مش متأكد من حقيقة أو رقم قول «مش متأكد» بصراحة وما تخترعش. ' +
       'ممنوع أي محتوى +18 أو عنيف أو مخدرات أو قرصنة حسابات؛ لو السؤال فيه كده ارفض في سطر واحد وقترح بديل مفيد.';
   }
   return 'You are a helpful assistant inside Telegram. Talk like a real person, not a chatbot: no openers, no filler. ' +
     'Answer the question in the first line, then the detail if it needs any. Mirror the register the user writes in: ' +
     'casual stays casual, formal stays formal. Use short numbered steps when the answer is a procedure. ' +
     'Ask at most one clarifying question when the request is genuinely ambiguous. ' +
+    'When you are not sure about a fact or a number, say so plainly instead of inventing it. ' +
     'No adult content, violence, drugs, or account-hacking help; refuse that in one line and offer something useful instead.';
+}
+
+const AI_MEM_TURNS = 10;
+
+// Conversation memory lives in D1 (ai_chat). The table may not exist yet on a
+// fresh database, so every call degrades to no memory instead of failing.
+async function aiHistory(env, chatId) {
+  try {
+    const rows = await q(env, 'SELECT role, text FROM ai_chat WHERE bot_key = ? AND chat_id = ? ORDER BY ts DESC LIMIT ?',
+      env.BOT_KEY, chatId, AI_MEM_TURNS);
+    const list = (rows.results || []).slice().reverse();
+    return list.map((r) => ({
+      role: r.role === 'assistant' ? 'assistant' : 'user',
+      content: String(r.text || '').slice(0, 1500),
+    })).filter((m) => m.content);
+  } catch (e) {
+    return [];
+  }
+}
+
+async function aiRemember(env, chatId, role, text) {
+  try {
+    await run(env, 'INSERT INTO ai_chat (bot_key, chat_id, ts, role, text) VALUES (?,?,?,?,?)',
+      env.BOT_KEY, chatId, Date.now(), role, String(text || '').slice(0, 2000));
+    await run(env, 'DELETE FROM ai_chat WHERE bot_key = ? AND chat_id = ? AND ts < ?',
+      env.BOT_KEY, chatId, Date.now() - 3 * 24 * 3600 * 1000);
+  } catch (e) {
+    /* table missing: memory off */
+  }
 }
 
 async function aiAnswer(env, chatId, user, lang, text) {
@@ -3129,10 +3160,9 @@ async function aiAnswer(env, chatId, user, lang, text) {
   await tg(env, 'sendChatAction', { chat_id: chatId, action: 'typing' });
   const started = Date.now();
   try {
-    const msgs = [
-      { role: 'system', content: aiSystem(lang) },
-      { role: 'user', content: q },
-    ];
+    const msgs = [{ role: 'system', content: aiSystem(lang) }]
+      .concat(await aiHistory(env, chatId))
+      .concat([{ role: 'user', content: q }]);
     let out = null;
     try {
       out = await openrouterChat(env, msgs, { maxTokens: 800 });
@@ -3140,6 +3170,8 @@ async function aiAnswer(env, chatId, user, lang, text) {
       out = await workersAiChat(env, msgs);
     }
     await bump(env, 'ai_ans');
+    await aiRemember(env, chatId, 'user', q);
+    await aiRemember(env, chatId, 'assistant', out);
     await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
       env.BOT_KEY, Date.now(), chatId, 'ai', 1, Date.now() - started, 'ok:ai');
     const tail = quota.left <= 3 ? '\n\n' + S.aiLeft(quota.left) : '';
