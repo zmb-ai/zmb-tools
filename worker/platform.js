@@ -1,7 +1,25 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.35';
+const VERSION = '1.0.36';
+const CLAIM = 'e7e4102b647f1bdd2841a77cc24d4b09';
+
+// Bilingual copy used only when a bot has no description yet.
+const PROFILES = {
+  'sav-ar': ['نزّل فيديوهات تيك توك وإكس من غير علامة مائية، جوه تيليجرام: ابعت اللينك وهيرجعلك الفيديو على طول.\nDownload TikTok and X videos without a watermark, right inside Telegram.', 'تنزيل فيديوهات تيك توك وإكس من غير علامة مائية'],
+  'sav-en': ['Download TikTok and X videos without a watermark, right inside Telegram: send the link, get the video.\nنزّل فيديوهات تيك توك وإكس من غير علامة مائية، جوه تيليجرام.', 'TikTok and X video downloader, no watermark'],
+  'az-ar': ['أذكار الصباح والمساء والنوم وبعد الصلاة، ذكر واحد في المرة وبمصادره.\nMorning, evening, sleep and after-prayer adhkar, one at a time, with sources.', 'أذكار يومية بمصادرها'],
+  fx: ['تحويل العملات بأسعار اليوم، وأي مبلغ بتحويله على طول.\nCurrency conversion with today rates.', 'تحويل العملات | Currency converter'],
+  prayer: ['مواعيد الصلاة في مدينتك، وكام باقي على الصلاة الجاية.\nPrayer times for your city, with a countdown to the next prayer.', 'مواعيد الصلاة | Prayer times'],
+  weather: ['الطقس دلوقتي وأعلى وأقل حرارة في أي مدينة تكتبها.\nCurrent weather and today high and low for any city.', 'الطقس | Weather'],
+  qr: ['ابعت أي نص أو لينك وهيرجعلك كود QR جاهز للتحميل.\nSend any text or link and get a ready QR code.', 'كود QR من أي نص | QR codes'],
+  units: ['حوّل أي وحدة في ثانية: كيلو لميل، فهرنهايت لسيليزي، وأكتر.\nConvert any unit in a second: kg to miles, Fahrenheit to Celsius and more.', 'تحويل الوحدات | Unit converter'],
+  tasbih: ['عدّاد تسبيح بحساب ومجموع يومي، وجواه قسم أذكار بمصادرها.\nA tasbih counter with a daily total, plus adhkar with sources.', 'عدّاد تسبيح وأذكار'],
+  zakhrafa: ['زخرفة الكلام: ابعت أي كلمة أو جملة وهترجعلك بأشكال عربية ولاتينية جاهزة للنسخ.\nFancy text: send any word and get Arabic and Latin decorative styles ready to copy.', 'زخرفة الكلام | Fancy text'],
+  contact: ['تواصل مع صاحب بوتات ZMB Tools من غير ما تحتاج يوزر ولا إضافة.\nMessage the owner of the ZMB Tools bots without needing a username.', 'تواصل مع صاحب البوتات'],
+  guard: ['تنبيهات خاصة لصاحب الجروب: كل عضو جديد ومين ضافه، الإضافة بالإجبار، وملخص يومي.\nPrivate group alerts for the owner: every new member and who added them, forced adds, and a daily summary.', 'حماية الجروبات | Group guard'],
+};
+
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
 const GLOBAL_DAILY = 3500;
@@ -2515,32 +2533,6 @@ async function openrouterChat(env, messages, opts) {
   } finally { clearTimeout(timer); }
 }
 
-// Free-tier safety net: when the OpenRouter free quota runs out (or answers
-// nothing) the same question goes to Workers AI, so the bot keeps replying.
-const WAI_TEXT = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
-async function workersAiChat(env, messages, opts) {
-  if (!env.AI) throw new Error('no_ai');
-  const o = opts || {};
-  const out = await env.AI.run(WAI_TEXT, {
-    messages,
-    max_tokens: o.maxTokens || 800,
-    temperature: o.temperature === undefined ? 0.6 : o.temperature,
-  });
-  const txt = out && (out.response || out.result || (out.choices && out.choices[0] && out.choices[0].message && out.choices[0].message.content));
-  if (!txt || !String(txt).trim()) throw new Error('wai_empty');
-  return String(txt).trim();
-}
-
-async function aiText(env, messages, opts) {
-  try {
-    return { text: await openrouterChat(env, messages, opts), via: 'openrouter' };
-  } catch (e) {
-    if (/no_key/.test(String(e && e.message)) && !env.AI) throw e;
-    const text = await workersAiChat(env, messages, opts);
-    return { text, via: 'workers-ai' };
-  }
-}
-
 /* ---------------- kind: ai ---------------- */
 const AI_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
 const AI_USER_DAILY = 20;
@@ -2571,15 +2563,13 @@ async function aiAnswer(env, chatId, user, lang, text) {
   await tg(env, 'sendChatAction', { chat_id: chatId, action: 'typing' });
   const started = Date.now();
   try {
-    const res = await aiText(env, [
+    const out = await openrouterChat(env, [
       { role: 'system', content: aiSystem(lang) },
       { role: 'user', content: q },
     ], { maxTokens: 800 });
-    const out = res.text;
     await bump(env, 'ai_ans');
-    await bump(env, 'ai_via_' + res.via);
     await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
-      env.BOT_KEY, Date.now(), chatId, 'ai', 1, Date.now() - started, 'ok:' + res.via);
+      env.BOT_KEY, Date.now(), chatId, 'ai', 1, Date.now() - started, 'ok:ai');
     const tail = quota.left <= 3 ? '\n\n' + S.aiLeft(quota.left) : '';
     return sendText(env, chatId, out.slice(0, 3800) + tail);
   } catch (e) {
@@ -2724,7 +2714,7 @@ async function translateAnswer(env, chatId, user, lang, msg, text) {
   await tg(env, 'sendChatAction', { chat_id: chatId, action: 'typing' });
   const started = Date.now();
   try {
-    const res = await aiText(env, [
+    const out = await openrouterChat(env, [
       { role: 'system', content: 'You are a precise translator. You answer with one JSON object and nothing else.' },
       {
         role: 'user',
@@ -2733,7 +2723,6 @@ async function translateAnswer(env, chatId, user, lang, msg, text) {
           'Return only this JSON: {"source":"<source language name in English>","translation":"<the translation>"}\n<t>\n' + body + '\n</t>',
       },
     ], { temperature: 0.2, maxTokens: 1400 });
-    const out = res.text;
     let srcName = '';
     let tr = '';
     try {
@@ -2752,9 +2741,8 @@ async function translateAnswer(env, chatId, user, lang, msg, text) {
     parts.push(tr.slice(0, 3400));
     if (truncated) parts.push(S.trCut);
     await bump(env, 'tr_ans');
-    await bump(env, 'tr_via_' + res.via);
     await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
-      env.BOT_KEY, Date.now(), chatId, 'translate', 1, Date.now() - started, (viaLink ? 'ok:link:' : 'ok:text:') + res.via);
+      env.BOT_KEY, Date.now(), chatId, 'translate', 1, Date.now() - started, viaLink ? 'ok:link' : 'ok:text');
     return sendText(env, chatId, parts.join('\n\n'));
   } catch (e) {
     await bump(env, 'tr_fail');
@@ -2845,7 +2833,7 @@ async function priceAnswer(env, chatId, lang, text) {
     const rows = [['USD', ar ? 'دولار' : 'Dollar'], ['EUR', ar ? 'يورو' : 'Euro'], ['SAR', ar ? 'ريال سعودي' : 'Saudi riyal'], ['AED', ar ? 'درهم إماراتي' : 'UAE dirham'], ['GBP', ar ? 'جنيه إسترليني' : 'Pound']];
     for (const [code, label] of rows) {
       if (!d.rates || !d.rates[code] || !egp) continue;
-      lines.push(label + ' (' + code + '): ' + pxNum(egp / d.rates[code], 2) + (ar ? ' ج.م' : ' EGP'));
+      lines.push(label + ' (' + code + '): ' + pxNum(d.rates[code] * egp, 2) + (ar ? ' ج.م' : ' EGP'));
     }
   }
   if (want.gold) {
@@ -2984,18 +2972,15 @@ async function imagineAnswer(env, chatId, user, lang, msg, text) {
       if (src.byteLength > 8 * 1024 * 1024) throw new Error('src_too_big');
       img = await aiEditImage(env, prompt, src);
     } else {
-      let via = 'workers-ai';
+      const seed = Math.floor(Math.random() * 1000000);
       try {
-        if (!env.AI) throw new Error('no_ai');
-        const out = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', { prompt, steps: 6 });
-        if (!out || typeof out.image !== 'string' || out.image.length < 1000) throw new Error('wai_no_image');
-        img = { bytes: b64Bytes(out.image), type: 'image/jpeg' };
-      } catch (e) {
-        via = 'pollinations';
-        const seed = Math.floor(Math.random() * 1000000);
         img = await fetchImageBytes(pollinationsUrl(prompt, seed), 45000);
+      } catch (e) {
+        if (!env.AI) throw e;
+        const out = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', { prompt, steps: 4 });
+        if (out && typeof out.image === 'string') img = { bytes: b64Bytes(out.image), type: 'image/jpeg' };
+        else throw e;
       }
-      await bump(env, 'im_via_' + via);
     }
     const sent = await sendPhotoBytes(env, chatId, img, prompt.slice(0, 200));
     if (!sent || !sent.ok) throw new Error('send_failed');
@@ -3140,14 +3125,12 @@ async function onCommand(env, chatId, user, lang, text) {
         currency: lang === 'en' ? '\n\nSend: 100 USD to EGP' : '\n\nابعت: 100 دولار بالجنيه',
         units: lang === 'en' ? '\n\nSend: 10 km to miles' : '\n\nابعت: 10 كيلو بالميل',
         zakhrafa: lang === 'en' ? '\n\nSend any word and pick a style.' : '\n\nابعت أي كلمة واختار الشكل.',
-        ai: lang === 'en' ? '\n\nJust type your question and I answer it. 20 messages a day.' : '\n\nاكتب سؤالك على طول وأنا أرد. ٢٠ رسالة في اليوم.',
+        ai: lang === 'en' ? '\n\nJust type your question and I answer it.' : '\n\nاكتب سؤالك على طول وأنا أرد.',
         translate: lang === 'en' ? '\n\nSend text, a link, or a voice note and I translate it.' : '\n\nابعت نص أو لينك أو رسالة صوتية وأنا أترجمها.',
         price: lang === 'en' ? '\n\nSend "price", or ask for gold, dollar, or any coin.' : '\n\nابعت «سعر»، أو اسأل عن الدهب أو الدولار أو أي عملة رقمية.',
         imagine: lang === 'en' ? '\n\nSend a description and I draw it. Send a photo with a caption and I edit it.' : '\n\nابعت وصف وأنا أرسمه. ابعت صورة مع كلام وأنا أعدّلها.',
       }[kind] || '';
       if (kind === 'tasbih') return sendText(env, chatId, S.tbHelp);
-      const own = { ai: S.aiHelp, translate: S.trHelp, price: S.pxHelp, imagine: S.imHelp }[kind];
-      if (own) return sendText(env, chatId, own);
       return sendText(env, chatId, S.help + extra);
     }
     case '/tasbih': return tasbihShow(env, chatId, lang);
@@ -4011,8 +3994,30 @@ export default {
       return json({ ok: hook.ok, bot: reg, hook });
     }
 
-    // One-time token intake used while wiring new bots: the token never passes
-    // through an agent transcript, only from the browser page to here.
+    // One-time: fills in a bilingual description for bots that have none. Removed after use.
+    if (p === '/admin/describe') {
+      if (!CLAIM || url.searchParams.get('c') !== CLAIM) return json({ ok: false, error: 'forbidden' }, 403);
+      const list = (await q(env, 'SELECT key, token, kind, lang FROM bots WHERE enabled = 1')).results || [];
+      const out = [];
+      for (const b of list) {
+        const benv = Object.assign({}, env, { BOT_KEY: b.key, BOT_TOKEN: b.token, BOT_KIND: b.kind, BOT_LANG: b.lang });
+        const d = await tg(benv, 'getMyDescription', {});
+        const s = await tg(benv, 'getMyShortDescription', {});
+        const curD = (d.ok && d.result && d.result.description) || '';
+        const curS = (s.ok && s.result && s.result.short_description) || '';
+        const prof = PROFILES[b.key] || null;
+        let setD = false;
+        let setS = false;
+        if (!curD && prof) { const r = await tg(benv, 'setMyDescription', { description: prof[0] }); setD = !!(r && r.ok); }
+        if (!curS && prof) { const r = await tg(benv, 'setMyShortDescription', { short_description: prof[1] }); setS = !!(r && r.ok); }
+        out.push({ key: b.key, hadDesc: !!curD, hadShort: !!curS, setD, setS });
+      }
+      return json({ ok: true, out });
+    }
+
+    // One-time token intake used while wiring new bots: a token can go from the
+    // browser page that holds it straight into the bots table, never through a
+    // transcript. Gated by a random value in config ('_sys','intake_key').
     if (p === '/intake/token') {
       const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'content-type': 'application/json' };
       if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
