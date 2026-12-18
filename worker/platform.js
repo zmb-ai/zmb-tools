@@ -219,6 +219,7 @@ const L = {
     aiErr: 'مقدرتش أرد دلوقتي. جرّب تاني بعد لحظة.',
     aiNoKey: 'الخدمة مش متظبطة دلوقتي. جرّب بعد شوية.',
     aiLeft: (n) => 'فاضل لك ' + n + ' رسائل النهاردة.',
+    aiCut: 'الرد اتقطع في النص. ابعت «كمل» لو محتاج الباقي.',
     aiLinkHead: '📄 ملخص الصفحة',
     aiLinkFail: 'مقدرتش أفتح اللينك ده. ممكن يكون مقفول أو مش صفحة عادية. جرّب لينك تاني أو ابعت النص نفسه.',
     trAsk: 'ابعت نص أو لينك أو رسالة صوتية وأنا أترجمها، وأقولك اللغة الأصلية كانت إيه.',
@@ -367,6 +368,7 @@ const L = {
     aiErr: 'Could not answer right now. Try again in a moment.',
     aiNoKey: 'The service is not configured right now. Try again shortly.',
     aiLeft: (n) => n + ' messages left today.',
+    aiCut: 'The answer was cut off. Send "continue" if you need the rest.',
     aiLinkHead: '📄 Page summary',
     aiLinkFail: 'I could not open that link. It may be private or not a normal page. Try another link or send the text itself.',
     trAsk: 'Send text, a link, or a voice note and I translate it and tell you the original language.',
@@ -3384,6 +3386,20 @@ async function openrouterStream(env, messages, opts, onChunk) {
   } finally { clearTimeout(timer); }
 }
 
+// Telegram shows plain text, so markdown left in an answer turns into stray
+// asterisks and hashes. This flattens it into clean lines.
+function tgFormat(text) {
+  let s = String(text || '');
+  s = s.replace(/```[a-zA-Z]*\n?/g, '').replace(/`([^`]+)`/g, '$1');
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1: $2');
+  s = s.replace(/^#{1,6}\s*/gm, '');
+  s = s.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/__([^_]+)__/g, '$1');
+  s = s.replace(/(^|\s)\*([^*\n]+)\*/g, '$1$2');
+  s = s.replace(/^\s*[-*+]\s+/gm, '• ');
+  s = s.replace(/\n{3,}/g, '\n\n');
+  return s.trim();
+}
+
 async function aiAnswer(env, chatId, user, lang, text) {
   const S = t(lang);
   const q = String(text || '').trim();
@@ -3400,8 +3416,9 @@ async function aiAnswer(env, chatId, user, lang, text) {
   }
   await tg(env, 'sendChatAction', { chat_id: chatId, action: 'typing' });
   const started = Date.now();
+  let msgs = null;
   try {
-    const msgs = [{ role: 'system', content: aiSystem(lang) }]
+    msgs = [{ role: 'system', content: aiSystem(lang) }]
       .concat(await aiHistory(env, chatId))
       .concat([{ role: 'user', content: q }]);
     let out = null;
@@ -3433,13 +3450,22 @@ async function aiAnswer(env, chatId, user, lang, text) {
     await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
       env.BOT_KEY, Date.now(), chatId, 'ai', 1, Date.now() - started, 'ok:ai');
     const tail = quota.left <= 3 ? '\n\n' + S.aiLeft(quota.left) : '';
-    const body = out.slice(0, 3800) + tail;
+    const body = tgFormat(out).slice(0, 3800) + (cut ? '\n\n' + S.aiCut : '') + tail;
     if (msgId) { await tgEdit(env, chatId, msgId, body); return true; }
     return sendText(env, chatId, body);
   } catch (e) {
     await bump(env, 'ai_fail');
     await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
       env.BOT_KEY, Date.now(), chatId, 'ai', 0, Date.now() - started, 'fail:' + techReason(e));
+    // One more try on the small local model before apologising.
+    let second = null;
+    try { if (msgs) second = await workersAiChat(env, msgs); } catch (e2) { second = null; }
+    if (second) {
+      const tail2 = quota.left <= 3 ? '\n\n' + S.aiLeft(quota.left) : '';
+      const body2 = tgFormat(second).slice(0, 3800) + tail2;
+      if (msgId) { await tgEdit(env, chatId, msgId, body2); return true; }
+      return sendText(env, chatId, body2);
+    }
     return sendText(env, chatId, /no_key/.test(String(e && e.message)) ? S.aiNoKey : S.aiErr);
   }
 }
