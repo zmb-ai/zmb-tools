@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.27';
+const VERSION = '1.0.28';
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
 const GLOBAL_DAILY = 3500;
@@ -3352,6 +3352,22 @@ export default {
       });
       const hook = await setHook(env, key, url.origin, url.searchParams.get('drop') !== '0');
       return json({ ok: hook.ok, bot: reg, hook });
+    }
+
+    // Temporary scaffolding: hands one BotFather token from the Telegram page to the
+    // Cloudflare page without either side putting it in a chat. Removed after use.
+    if (p === '/relay/put') {
+      const n = url.searchParams.get('n') || '';
+      if (!/^[a-f0-9]{16,64}$/.test(n)) return new Response('bad', { status: 400 });
+      let body = '';
+      try { body = await request.text(); } catch (e) { body = ''; }
+      const tok = (body || '').trim();
+      if (!/^[0-9]{5,}:[A-Za-z0-9_-]{20,}$/.test(tok)) return new Response('bad token', { status: 400 });
+      const cnt = await q1(env, 'SELECT COUNT(*) AS n FROM relay');
+      if (cnt && cnt.n > 4) return new Response('busy', { status: 429 });
+      await run(env, 'DELETE FROM relay WHERE ts < ?', Date.now() - 600000);
+      await run(env, 'INSERT INTO relay (n, token, ts) VALUES (?,?,?) ON CONFLICT(n) DO UPDATE SET token = excluded.token, ts = excluded.ts', n, tok, Date.now());
+      return new Response('ok', { status: 200 });
     }
 
     if (p === '/admin/probe') {
