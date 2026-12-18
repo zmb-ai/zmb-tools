@@ -84,3 +84,17 @@ CREATE TABLE IF NOT EXISTS zakhrafa (
   updated_at INTEGER,
   PRIMARY KEY (bot_key, chat_id)
 );
+
+CREATE TABLE IF NOT EXISTS movie_watches (
+  bot_key TEXT,
+  chat_id INTEGER,
+  movie_id INTEGER,
+  media_type TEXT,
+  title TEXT,
+  lang TEXT,
+  base TEXT,
+  created_at INTEGER,
+  checked_at INTEGER,
+  PRIMARY KEY (bot_key, chat_id, movie_id)
+);
+CREATE INDEX IF NOT EXISTS idx_movie_watches_check ON movie_watches(checked_at);

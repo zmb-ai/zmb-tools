@@ -1,24 +1,8 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.35';
-const CLAIM = 'e7e4102b647f1bdd2841a77cc24d4b09';
+const VERSION = '1.0.36';
 
-// Bilingual copy used only when a bot has no description yet.
-const PROFILES = {
-  'sav-ar': ['نزّل فيديوهات تيك توك وإكس من غير علامة مائية، جوه تيليجرام: ابعت اللينك وهيرجعلك الفيديو على طول.\nDownload TikTok and X videos without a watermark, right inside Telegram.', 'تنزيل فيديوهات تيك توك وإكس من غير علامة مائية'],
-  'sav-en': ['Download TikTok and X videos without a watermark, right inside Telegram: send the link, get the video.\nنزّل فيديوهات تيك توك وإكس من غير علامة مائية، جوه تيليجرام.', 'TikTok and X video downloader, no watermark'],
-  'az-ar': ['أذكار الصباح والمساء والنوم وبعد الصلاة، ذكر واحد في المرة وبمصادره.\nMorning, evening, sleep and after-prayer adhkar, one at a time, with sources.', 'أذكار يومية بمصادرها'],
-  fx: ['تحويل العملات بأسعار اليوم، وأي مبلغ بتحويله على طول.\nCurrency conversion with today rates.', 'تحويل العملات | Currency converter'],
-  prayer: ['مواعيد الصلاة في مدينتك، وكام باقي على الصلاة الجاية.\nPrayer times for your city, with a countdown to the next prayer.', 'مواعيد الصلاة | Prayer times'],
-  weather: ['الطقس دلوقتي وأعلى وأقل حرارة في أي مدينة تكتبها.\nCurrent weather and today high and low for any city.', 'الطقس | Weather'],
-  qr: ['ابعت أي نص أو لينك وهيرجعلك كود QR جاهز للتحميل.\nSend any text or link and get a ready QR code.', 'كود QR من أي نص | QR codes'],
-  units: ['حوّل أي وحدة في ثانية: كيلو لميل، فهرنهايت لسيليزي، وأكتر.\nConvert any unit in a second: kg to miles, Fahrenheit to Celsius and more.', 'تحويل الوحدات | Unit converter'],
-  tasbih: ['عدّاد تسبيح بحساب ومجموع يومي، وجواه قسم أذكار بمصادرها.\nA tasbih counter with a daily total, plus adhkar with sources.', 'عدّاد تسبيح وأذكار'],
-  zakhrafa: ['زخرفة الكلام: ابعت أي كلمة أو جملة وهترجعلك بأشكال عربية ولاتينية جاهزة للنسخ.\nFancy text: send any word and get Arabic and Latin decorative styles ready to copy.', 'زخرفة الكلام | Fancy text'],
-  contact: ['تواصل مع صاحب بوتات ZMB Tools من غير ما تحتاج يوزر ولا إضافة.\nMessage the owner of the ZMB Tools bots without needing a username.', 'تواصل مع صاحب البوتات'],
-  guard: ['تنبيهات خاصة لصاحب الجروب: كل عضو جديد ومين ضافه، الإضافة بالإجبار، وملخص يومي.\nPrivate group alerts for the owner: every new member and who added them, forced adds, and a daily summary.', 'حماية الجروبات | Group guard'],
-};
 
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
@@ -141,6 +125,43 @@ const L = {
     sponsorTag: 'إعلان',
     langSet: 'تمام، هكلّمك بالعربي من دلوقتي.',
     langAsk: 'اختار اللغة اللي تحب أكلمك بيها:',
+    mvAsk: 'ابعتلي اسم فيلم أو مسلسل، بالعربي أو بالإنجليزي، وأنا أقولك عنه كل حاجة وفين تشوفه قانوني في مصر.',
+    mvNotFound: (q) => `مش لاقي حاجة اسمها «${q}». جرّب تكتبها بشكل تاني، أو ابعت الاسم الإنجليزي.`,
+    mvRating: (r, v) => `⭐ ${r}/10${v ? ' من ' + Number(v).toLocaleString('en-US') + ' تقييم' : ''}`,
+    mvRuntime: (h, m) => '⏱ ' + (h ? h + ' ساعة ' : '') + (m ? m + ' دقيقة' : ''),
+    mvSeasons: (n) => `📺 ${n} موسم`,
+    mvWhereHead: '📺 فين تشوفه قانوني في مصر:',
+    mvFreeTag: 'مجاني',
+    mvAdsTag: 'بإعلانات',
+    mvSubTag: 'اشتراك',
+    mvRentTag: 'إيجار',
+    mvBuyTag: 'شراء',
+    mvJustWatch: 'بيانات المنصات من JustWatch.',
+    mvNoWhere: '📺 مش متاح على أي منصة قانونية في مصر دلوقتي. لو عايز تنبيه أول ما ينزل، اكتب /watch واسم الفيلم.',
+    mvTrailerTag: 'تريلر',
+    mvTrailerBtn: '▶️ التريلر',
+    mvWhereBtn: '📺 المنصات',
+    mvBusy: 'الخدمة مش راضية ترد دلوقتي. جرّب تاني بعد شوية.',
+    mvAlso: (t, y) => `فيه كمان: ${t}${y ? ' (' + y + ')' : ''}`,
+    mvNoPirate: 'أنا بعرض معلومات الأفلام وفين تشوفها قانوني بس. مفيش تحميل ولا بث ولا روابط مواقع قرصنة، وده مش هعمله.',
+    mvTrendHead: '🔥 الأكثر رواجاً الأسبوع ده:',
+    mvFreeHead: '🆓 مجاني دلوقتي في مصر:',
+    mvFreeNote: 'دول متاحين على خدمات مجانية أو بإعلانات في مصر. اضغط على أي اسم تشوف تفاصيله.',
+    mvFreeEmpty: 'مفيش أفلام مجانية ظاهرة في مصر دلوقتي. جرّب تاني بعد شوية.',
+    mvWatchAsk: 'اكتب /watch واسم الفيلم، وأنا أبعتلك أول ما ينزل على منصة قانونية في مصر أو يبقى مجاني.',
+    mvWatchNow: (t, w) => `✅ سجّلت «${t}».\n\nمتاح دلوقتي: ${w}\n\nهبعتلك أول ما يتغير حاجة، منصة جديدة أو نسخة مجانية.`,
+    mvWatchNone: (t) => `✅ سجّلت «${t}».\n\nمش على أي منصة في مصر دلوقتي، وهبعتلك أول ما ينزل.`,
+    mvWatchHint: 'قائمتك بـ /watch، وتشيل حاجة بـ /unwatch واسمها.',
+    mvWatchEmpty: 'مفيش حاجة متسجلة عندك. اكتب /watch واسم فيلم وأنا أتابعهولك.',
+    mvWatchListHead: '🔔 بتتابع:',
+    mvWatchRemoveHint: 'عايز تشيل حاجة؟ اكتب /unwatch واسم الفيلم.',
+    mvWatchRemoveMiss: (n) => `مفيش حاجة اسمها «${n}» في قائمتك.`,
+    mvWatchRemoved: (t) => `شلت «${t}» من قائمتك.`,
+    mvAlertFree: (t) => `🆓 «${t}» بقى متاح مجاناً في مصر!`,
+    mvAlertNew: (t) => `📺 «${t}» نزل على منصة قانونية في مصر.`,
+    mvMaybe: 'يمكن تقصد:',
+    mvAttrib: 'بيانات الأفلام من TMDB. البوت بيستخدم TMDB API بس مش معتمد ولا مدعوم من TMDB.',
+    mvSep: '\u060C ',
     noteArabic: '',
     adhBtn: '📖 الأذكار',
     remind6: '٦ الصبح',
@@ -219,6 +240,43 @@ const L = {
     sponsorTag: 'Ad',
     langSet: 'Done, I will talk to you in English from now on.',
     langAsk: 'Choose the language you want me to use:',
+    mvAsk: 'Send me a film or series name, in Arabic or English, and I will tell you all about it and where it is legally available in Egypt.',
+    mvNotFound: (q) => `Nothing found for "${q}". Try another spelling, or send the English title.`,
+    mvRating: (r, v) => `⭐ ${r}/10${v ? ' from ' + Number(v).toLocaleString('en-US') + ' ratings' : ''}`,
+    mvRuntime: (h, m) => '⏱ ' + (h ? h + 'h ' : '') + (m ? m + 'm' : ''),
+    mvSeasons: (n) => `📺 ${n} season${n === 1 ? '' : 's'}`,
+    mvWhereHead: '📺 Where to watch it legally in Egypt:',
+    mvFreeTag: 'Free',
+    mvAdsTag: 'With ads',
+    mvSubTag: 'Subscription',
+    mvRentTag: 'Rent',
+    mvBuyTag: 'Buy',
+    mvJustWatch: 'Availability data by JustWatch.',
+    mvNoWhere: '📺 Not on any legal service in Egypt right now. Want a heads-up the moment it lands? Send /watch and the title.',
+    mvTrailerTag: 'Trailer',
+    mvTrailerBtn: '▶️ Trailer',
+    mvWhereBtn: '📺 Where to watch',
+    mvBusy: 'The service is not answering right now. Try again in a bit.',
+    mvAlso: (t, y) => `Also found: ${t}${y ? ' (' + y + ')' : ''}`,
+    mvNoPirate: 'I only show film information and where to watch it legally. No downloads, no streams, no pirate links, and that is not something I will do.',
+    mvTrendHead: '🔥 Trending this week:',
+    mvFreeHead: '🆓 Free in Egypt right now:',
+    mvFreeNote: 'These are on free or ad-supported services in Egypt. Tap a title for the full card.',
+    mvFreeEmpty: 'No free titles showing for Egypt right now. Try again in a bit.',
+    mvWatchAsk: 'Send /watch and the film name, and I will message you the moment it lands on a legal service in Egypt or turns free.',
+    mvWatchNow: (t, w) => `✅ Watching "${t}".\n\nAvailable now: ${w}\n\nI will message you when anything changes: a new service, or a free copy.`,
+    mvWatchNone: (t) => `✅ Watching "${t}".\n\nNot on any Egyptian service right now. I will message you the moment it lands.`,
+    mvWatchHint: 'Your list is /watch, and /unwatch plus a name removes one.',
+    mvWatchEmpty: 'Nothing on your list yet. Send /watch and a film name and I will track it.',
+    mvWatchListHead: '🔔 You are watching:',
+    mvWatchRemoveHint: 'Want to remove one? Send /unwatch and the title.',
+    mvWatchRemoveMiss: (n) => `"${n}" is not on your list.`,
+    mvWatchRemoved: (t) => `Removed "${t}" from your list.`,
+    mvAlertFree: (t) => `🆓 "${t}" is free in Egypt now!`,
+    mvAlertNew: (t) => `📺 "${t}" just landed on a legal service in Egypt.`,
+    mvMaybe: 'Did you mean:',
+    mvAttrib: 'Film data from TMDB. This bot uses the TMDB API but is not endorsed or certified by TMDB.',
+    mvSep: ', ',
     noteArabic: '',
     adhBtn: '📖 Adhkar',
     remind6: '6 AM',
@@ -1758,6 +1816,7 @@ async function tasbihShow(env, chatId, lang) {
 const KIND_WELCOME = {
   ar: {
     support: () => sup('ar').welcome(),
+    movies: (f) => `ابعتلي اسم أي فيلم أو مسلسل، وأنا أقولك السنة والنوع والتقييم والقصى وأبرز الممثلين، وفين تشوفه قانوني في مصر.\n\nكمان /trending للأكثر رواجاً، /free للمجاني دلوقتي، و/watch واسم فيلم عشان أبلّغك أول ما ينزل.`,
     saver: (f) => `ابعتلي لينك فيديو من تيك توك أو إكس وأنا أرجّعهولك هنا من غير علامة مائية.\n\nلو الطريق المباشر فشل، التنزيل بيمر على خدمة تحويل عامة بتاخد لينك الفيديو بس.`,
     azkar: (f) => `أذكار الصباح والمساء والنوم، كارت كارت، عشان تقراها بتركيز.`,
     currency: (f) => `ابعت أي تحويل وأنا أحسبه على طول، بأسعار محدّثة يومياً.`,
@@ -1790,6 +1849,7 @@ const KIND_WELCOME = {
   },
   en: {
     support: () => sup('en').welcome(),
+    movies: (f) => `Send me any film or series name and I will tell you the year, genre, rating, the story, the top cast, and where it is legally available in Egypt.\n\nAlso /trending for this week, /free for what is free right now, and /watch plus a title to get a message when it lands.`,
     saver: (f) => `Send me a TikTok or X video link and I'll send the file back here, no watermark.\n\nIf the direct route fails, the download goes through a public resolver that only gets the video link.`,
     azkar: (f) => `Morning, evening and sleep remembrances, one card at a time.`,
     currency: (f) => `Send any conversion and I'll do the math, daily rates.`,
@@ -2414,6 +2474,496 @@ async function qrAnswer(env, chatId, lang, text) {
   return r;
 }
 
+
+/* ---------------- movies (kind: 'movies') ---------------- */
+// This kind never prints the sponsor line: the TMDB developer key is licensed for
+// non-commercial use, so the bot must not carry advertising while it uses it.
+async function afterAnswerNoAds(env) {
+  return bump(env, 'ans');
+}
+
+// Legal availability only: TMDB metadata plus the JustWatch-backed watch-provider
+// feed for Egypt. Nothing here resolves a stream, a file or a torrent, and a
+// request for one is answered with a plain refusal.
+
+const MV_API = 'https://api.themoviedb.org/3';
+const MV_REGION = 'EG';
+const MV_TTL_DETAILS = 7 * 24 * 3600 * 1000;
+const MV_TTL_PROV = 12 * 3600 * 1000;
+
+// Asking the bot to fetch or play the film itself. Movie titles are never matched
+// here: only an explicit request for a file, a stream or a pirate source.
+const MV_PIRATE = /(تحميل|تنزيل|حمّل|نزّل|بث\s*مباشر|ببلاش\s*اشترك|كراك|قرصن|torrent|magnet:|download\s+(the\s+)?(movie|film)|free\s+(movie\s+)?stream|watch\s+(it\s+)?(free|online\s+free)|123movies|fmovies|putlocker|soap2day|egybest|mycima|arabseed|stream\s+it|link\s+تحميل)/i;
+
+async function mvCacheGet(env, key) {
+  const row = await q1(env, 'SELECT v FROM config WHERE bot_key = ? AND k = ?', '__mv', key);
+  if (!row) return null;
+  try { return JSON.parse(row.v); } catch (e) { return null; }
+}
+async function mvCacheSet(env, key, obj) {
+  return run(env, 'INSERT INTO config (bot_key, k, v) VALUES (?,?,?) ON CONFLICT(bot_key,k) DO UPDATE SET v = excluded.v', '__mv', key, JSON.stringify(obj));
+}
+
+async function tmdb(env, path, params, signal) {
+  const key = env.TMDB_KEY || '';
+  if (!key) throw new Error('no tmdb key');
+  const u = new URL(MV_API + path);
+  u.searchParams.set('api_key', key);
+  for (const k of Object.keys(params || {})) {
+    if (params[k] !== undefined && params[k] !== null && params[k] !== '') u.searchParams.set(k, String(params[k]));
+  }
+  const r = await fetch(u.toString(), { headers: { accept: 'application/json' }, signal });
+  if (!r.ok) throw new Error('tmdb http ' + r.status);
+  return await r.json();
+}
+
+function mvLangParam(lang) { return lang === 'ar' ? 'ar' : 'en-US'; }
+
+// The Egypt slice of TMDB's JustWatch feed: which services carry the title, and how.
+function mvEgProviders(full) {
+  const res = (full && full.results) || {};
+  const eg = res[MV_REGION] || null;
+  if (!eg) return { flatrate: [], rent: [], buy: [], free: [], ads: [], link: '' };
+  const names = (list) => (list || []).map((p) => p.provider_name).filter(Boolean);
+  return {
+    flatrate: names(eg.flatrate),
+    rent: names(eg.rent),
+    buy: names(eg.buy),
+    free: names(eg.free),
+    ads: names(eg.ads),
+    link: eg.link || '',
+  };
+}
+
+function mvHasAny(p) {
+  return !!(p && (p.flatrate.length || p.rent.length || p.buy.length || p.free.length || p.ads.length));
+}
+
+function mvIsFree(p) {
+  return !!(p && (p.free.length || p.ads.length));
+}
+
+async function mvProviders(env, type, id) {
+  const ck = 'p:' + type + ':' + id;
+  const hit = await mvCacheGet(env, ck);
+  if (hit && hit.ts && Date.now() - hit.ts < MV_TTL_PROV) return hit.eg;
+  let eg = { flatrate: [], rent: [], buy: [], free: [], ads: [], link: '' };
+  try {
+    const j = await withTimeout((signal) => tmdb(env, '/' + type + '/' + id + '/watch/providers', {}, signal), 8000);
+    eg = mvEgProviders(j);
+  } catch (e) {
+    if (hit && hit.eg) return hit.eg;
+    throw e;
+  }
+  await mvCacheSet(env, ck, { ts: Date.now(), eg });
+  return eg;
+}
+
+function mvNormalize(type, d, eg) {
+  const isTv = type === 'tv';
+  const date = isTv ? d.first_air_date : d.release_date;
+  const cast = ((d.credits && d.credits.cast) || []).slice(0, 3).map((c) => c.name).filter(Boolean);
+  let trailer = '';
+  const vids = ((d.videos && d.videos.results) || []).filter((v) => v && v.site === 'YouTube' && v.key);
+  const pick = vids.find((v) => v.type === 'Trailer' && v.official) || vids.find((v) => v.type === 'Trailer') || vids[0];
+  if (pick) trailer = 'https://www.youtube.com/watch?v=' + pick.key;
+  return {
+    id: d.id,
+    type: isTv ? 'tv' : 'movie',
+    title: d.title || d.name || d.original_title || d.original_name || '',
+    original: d.original_title || d.original_name || '',
+    year: date ? String(date).slice(0, 4) : '',
+    genres: (d.genres || []).map((g) => g.name).filter(Boolean).slice(0, 3),
+    rating: typeof d.vote_average === 'number' ? Math.round(d.vote_average * 10) / 10 : 0,
+    votes: d.vote_count || 0,
+    runtime: isTv
+      ? ((d.episode_run_time && d.episode_run_time[0]) || (d.last_episode_to_air && d.last_episode_to_air.runtime) || 0)
+      : (d.runtime || 0),
+    seasons: isTv ? (d.number_of_seasons || 0) : 0,
+    overview: String(d.overview || '').trim(),
+    cast,
+    providers: eg,
+    trailer,
+    adult: !!d.adult,
+  };
+}
+
+async function mvDetails(env, type, id, lang) {
+  const ck = 'd:' + type + ':' + id + ':' + lang;
+  const hit = await mvCacheGet(env, ck);
+  if (hit && hit.ts && Date.now() - hit.ts < MV_TTL_DETAILS) return hit.data;
+  const j = await withTimeout((signal) => tmdb(env, '/' + type + '/' + id, {
+    language: mvLangParam(lang),
+    append_to_response: 'credits,videos,watch/providers',
+  }, signal), 9000);
+  let eg = mvEgProviders(j['watch/providers']);
+  let overview = String(j.overview || '').trim();
+  // TMDB often has no Arabic synopsis; fall back to the English one rather than
+  // showing an empty card.
+  if (!overview && lang === 'ar') {
+    try {
+      const en = await withTimeout((signal) => tmdb(env, '/' + type + '/' + id, { language: 'en-US' }, signal), 8000);
+      overview = String(en.overview || '').trim();
+    } catch (e) { /* keep empty */ }
+  }
+  const data = mvNormalize(type, Object.assign({}, j, { overview }), eg);
+  await mvCacheSet(env, ck, { ts: Date.now(), data });
+  return data;
+}
+
+// TMDB's Arabic index covers translated titles, but a user's spelling varies:
+// strip the Arabic article, diacritics and tatweel before retrying.
+function mvClean(q) {
+  return String(q || '')
+    .replace(/[\u064B-\u0652\u0670\u0640]/g, '')
+    .replace(/[\u0625\u0623\u0622]/g, '\u0627')
+    .replace(/\u0649/g, '\u064A')
+    .replace(/\u0629/g, '\u0647')
+    .replace(/[^\p{L}\p{N}\s:&'-]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .split(' ')
+    // "الجوكر" and "جوكر" are the same title to a person; TMDB files them apart.
+    .map((w) => (w.length > 3 && w.startsWith('\u0627\u0644') ? w.slice(2) : w))
+    .join(' ');
+}
+
+// Exact title match first, then popularity: an obscure film sharing a translated
+// title must not beat the one everybody means.
+function mvRank(list, query) {
+  const q = mvClean(query);
+  return (list || []).slice().sort((a, b) => {
+    const at = mvClean(a.title || a.name || ''), bt = mvClean(b.title || b.name || '');
+    const ae = at === q ? 1 : 0, be = bt === q ? 1 : 0;
+    if (ae !== be) return be - ae;
+    return (b.popularity || 0) - (a.popularity || 0);
+  });
+}
+
+async function mvSearch(env, query, lang) {
+  const j = await withTimeout((signal) => tmdb(env, '/search/multi', {
+    query, language: mvLangParam(lang), include_adult: 'false', page: 1,
+  }, signal), 9000);
+  return ((j.results || []) || []).filter((r) => (r.media_type === 'movie' || r.media_type === 'tv') && !r.adult);
+}
+
+// List screens stay safe and useful: TMDB's adult flag, horror titles, and
+// near-zero-vote entries are left out of trending and free lists.
+function mvListOk(r) {
+  if (!r || r.adult) return false;
+  if ((r.genre_ids || []).indexOf(27) >= 0) return false;
+  return (r.vote_count || 0) >= 50;
+}
+
+// The free/ad-supported tier in Egypt carries a lot of obscure and adult-leaning
+// catalogue, so the free list holds a higher bar than trending does.
+function mvFreeOk(r) {
+  if (!mvListOk(r)) return false;
+  return (r.vote_count || 0) >= 100 && (r.vote_average || 0) >= 6;
+}
+
+function mvLabel(type, lang) {
+  const ar = lang === 'ar';
+  if (type === 'tv') return ar ? 'مسلسل' : 'Series';
+  return ar ? 'فيلم' : 'Film';
+}
+
+function mvRuntime(S, o) {
+  if (o.type === 'tv') return o.seasons ? S.mvSeasons(o.seasons) : '';
+  if (!o.runtime) return '';
+  const h = Math.floor(o.runtime / 60), m = o.runtime % 60;
+  return S.mvRuntime(h, m);
+}
+
+function mvCard(S, lang, o) {
+  const lines = [];
+  const title = o.title + (o.year ? ' (' + o.year + ')' : '');
+  lines.push('🎬 ' + title);
+  const bits = [mvLabel(o.type, lang)];
+  if (o.genres.length) bits.push(o.genres.join(S.mvSep));
+  lines.push(bits.join(' · '));
+  if (o.rating) lines.push(S.mvRating(o.rating.toFixed(1), o.votes));
+  const rt = mvRuntime(S, o);
+  if (rt) lines.push(rt);
+  if (o.overview) lines.push('📝 ' + o.overview.slice(0, 300));
+  if (o.cast.length) lines.push('👥 ' + o.cast.join(S.mvSep));
+  const p = o.providers || { flatrate: [], rent: [], buy: [], free: [], ads: [], link: '' };
+  lines.push('');
+  if (mvHasAny(p)) {
+    lines.push(S.mvWhereHead);
+    if (p.free.length) lines.push('🆓 ' + S.mvFreeTag + ': ' + p.free.join(S.mvSep));
+    if (p.ads.length) lines.push('📢 ' + S.mvAdsTag + ': ' + p.ads.join(S.mvSep));
+    if (p.flatrate.length) lines.push('📺 ' + S.mvSubTag + ': ' + p.flatrate.join(S.mvSep));
+    if (p.rent.length) lines.push('💳 ' + S.mvRentTag + ': ' + p.rent.join(S.mvSep));
+    if (p.buy.length) lines.push('🛒 ' + S.mvBuyTag + ': ' + p.buy.join(S.mvSep));
+    lines.push(S.mvJustWatch);
+  } else {
+    lines.push(S.mvNoWhere);
+  }
+  if (o.trailer) lines.push('▶️ ' + S.mvTrailerTag + ': ' + o.trailer);
+  lines.push('');
+  lines.push(S.mvAttrib);
+  return lines.join('\n');
+}
+
+function mvKb(S, o) {
+  const rows = [];
+  if (o.trailer) rows.push([{ text: S.mvTrailerBtn, url: o.trailer }]);
+  if (o.providers && o.providers.link) rows.push([{ text: S.mvWhereBtn, url: o.providers.link }]);
+  return rows.length ? { inline_keyboard: rows } : null;
+}
+
+
+async function moviesAnswer(env, chatId, lang, text) {
+  const S = t(lang);
+  const raw = String(text || '').trim();
+  if (!raw) return sendText(env, chatId, S.mvAsk);
+  if (MV_PIRATE.test(raw)) {
+    await bump(env, 'mv_refuse');
+    return sendText(env, chatId, S.mvNoPirate);
+  }
+
+  let results = [];
+  const used = raw;
+  try { results = await mvSearch(env, raw, lang); } catch (e) { results = []; }
+  // Arabic titles are filed in several spellings ("الجوكر" vs "جوكر"), so the
+  // normalised form is searched too and both lists are ranked together.
+  const norm = mvClean(raw);
+  if (norm && norm !== raw) {
+    let more = [];
+    try { more = await mvSearch(env, norm, lang); } catch (e) { more = []; }
+    const seen = {};
+    for (const r of results) seen[r.media_type + ':' + r.id] = 1;
+    for (const r of more) if (!seen[r.media_type + ':' + r.id]) { seen[r.media_type + ':' + r.id] = 1; results.push(r); }
+  }
+  if (!results.length) {
+    // Nothing matched the title as written. Offer the closest titles as choices
+    // instead of pretending one of them is the film that was asked for.
+    let sug = [];
+    const tokens = mvClean(raw).split(' ').filter((w) => w.length >= 4);
+    if (tokens.length) {
+      const longest = tokens.slice().sort((a, b) => b.length - a.length)[0];
+      try { sug = await mvSearch(env, longest, lang); } catch (e) { sug = []; }
+    }
+    await bump(env, 'mv_notfound');
+    if (!sug.length) return sendText(env, chatId, S.mvNotFound(raw));
+    const picks = mvRank(sug, raw).slice(0, 3);
+    const rows = picks.map((r) => [{
+      text: (r.title || r.name || '') + (r.release_date || r.first_air_date ? ' (' + String(r.release_date || r.first_air_date).slice(0, 4) + ')' : ''),
+      callback_data: 'mv:' + (r.media_type === 'tv' ? 'tv' : 'movie') + ':' + r.id,
+    }]);
+    return sendText(env, chatId, S.mvNotFound(raw) + '\n\n' + S.mvMaybe, { inline_keyboard: rows });
+  }
+  results = mvRank(results, used);
+
+  const top = results[0];
+  const type = top.media_type === 'tv' ? 'tv' : 'movie';
+  let o = null;
+  try { o = await mvDetails(env, type, top.id, lang); } catch (e) { o = null; }
+  if (!o) {
+    // Details failed: still answer from the search row rather than staying silent.
+    o = {
+      id: top.id, type, title: top.title || top.name || used,
+      original: top.original_title || top.original_name || '',
+      year: String(top.release_date || top.first_air_date || '').slice(0, 4),
+      genres: [], rating: top.vote_average || 0, votes: top.vote_count || 0,
+      runtime: 0, seasons: 0, overview: top.overview || '', cast: [],
+      providers: { flatrate: [], rent: [], buy: [], free: [], ads: [], link: '' },
+      trailer: '', adult: false,
+    };
+  }
+  o._lang = lang;
+  await bump(env, 'mv_ok');
+  await sendText(env, chatId, mvCard(S, lang, o), mvKb(S, o));
+  // A second result is offered only when it is a different title, so the first
+  // card always gets the screen.
+  const alt = results.find((r) => r.id !== top.id);
+  if (alt) {
+    const altType = alt.media_type === 'tv' ? 'tv' : 'movie';
+    await sendText(env, chatId, S.mvAlso(alt.title || alt.name || '', String(alt.release_date || alt.first_air_date || '').slice(0, 4)),
+      { inline_keyboard: [[{ text: (alt.title || alt.name || '') + ' — ' + mvLabel(altType, lang), callback_data: 'mv:' + altType + ':' + alt.id }]] });
+  }
+  return afterAnswerNoAds(env);
+}
+
+async function mvTrending(env, chatId, lang) {
+  const S = t(lang);
+  let list = [];
+  try {
+    const j = await withTimeout((signal) => tmdb(env, '/trending/all/week', { language: mvLangParam(lang) }, signal), 9000);
+    list = (j.results || []).filter((r) => (r.media_type === 'movie' || r.media_type === 'tv') && mvListOk(r)).slice(0, 8);
+  } catch (e) { list = []; }
+  if (!list.length) return sendText(env, chatId, S.mvBusy);
+  const lines = [S.mvTrendHead];
+  const rows = [];
+  list.forEach((r, i) => {
+    const type = r.media_type === 'tv' ? 'tv' : 'movie';
+    const year = String(r.release_date || r.first_air_date || '').slice(0, 4);
+    const name = r.title || r.name || '';
+    lines.push((i + 1) + '. ' + name + (year ? ' (' + year + ')' : '') + ' · ' + mvLabel(type, lang) +
+      (r.vote_average ? ' · ⭐ ' + (Math.round(r.vote_average * 10) / 10) : ''));
+    if (i < 6) rows.push([{ text: (i + 1) + '. ' + name.slice(0, 40), callback_data: 'mv:' + type + ':' + r.id }]);
+  });
+  await bump(env, 'mv_trending');
+  return sendText(env, chatId, lines.join('\n'), rows.length ? { inline_keyboard: rows } : null);
+}
+
+async function mvRandom(env, chatId, lang) {
+  const S = t(lang);
+  const page = 1 + Math.floor(Math.random() * 12);
+  let pick = null;
+  try {
+    const j = await withTimeout((signal) => tmdb(env, '/discover/movie', {
+      language: mvLangParam(lang), sort_by: 'popularity.desc', 'vote_count.gte': 200,
+      include_adult: 'false', page,
+    }, signal), 9000);
+    const list = (j.results || []).filter((r) => !r.adult);
+    if (list.length) pick = list[Math.floor(Math.random() * list.length)];
+  } catch (e) { pick = null; }
+  if (!pick) return sendText(env, chatId, S.mvBusy);
+  let o = null;
+  try { o = await mvDetails(env, 'movie', pick.id, lang); } catch (e) { o = null; }
+  if (!o) return sendText(env, chatId, S.mvBusy);
+  await bump(env, 'mv_random');
+  await sendText(env, chatId, mvCard(S, lang, o), mvKb(S, o));
+  return afterAnswerNoAds(env);
+}
+
+// Titles on a free or ad-supported service in Egypt right now.
+async function mvFree(env, chatId, lang) {
+  const S = t(lang);
+  let list = [];
+  try {
+    const j = await withTimeout((signal) => tmdb(env, '/discover/movie', {
+      language: mvLangParam(lang), watch_region: MV_REGION,
+      with_watch_monetization_types: 'free|ads', sort_by: 'popularity.desc',
+      include_adult: 'false', page: 1,
+    }, signal), 9000);
+    list = (j.results || []).filter((r) => mvFreeOk(r)).slice(0, 10);
+  } catch (e) { list = []; }
+  if (!list.length) return sendText(env, chatId, S.mvFreeEmpty);
+  const lines = [S.mvFreeHead];
+  const rows = [];
+  list.forEach((r, i) => {
+    const year = String(r.release_date || '').slice(0, 4);
+    const name = r.title || r.name || '';
+    lines.push((i + 1) + '. ' + name + (year ? ' (' + year + ')' : '') + (r.vote_average ? ' · ⭐ ' + (Math.round(r.vote_average * 10) / 10) : ''));
+    if (i < 6) rows.push([{ text: (i + 1) + '. ' + name.slice(0, 40), callback_data: 'mv:movie:' + r.id }]);
+  });
+  lines.push('');
+  lines.push(S.mvFreeNote);
+  await bump(env, 'mv_free');
+  return sendText(env, chatId, lines.join('\n'), rows.length ? { inline_keyboard: rows } : null);
+}
+
+function mvStateKey(p) {
+  return JSON.stringify({
+    f: (p.free || []).slice().sort(),
+    a: (p.ads || []).slice().sort(),
+    s: (p.flatrate || []).slice().sort(),
+  });
+}
+
+async function mvWatchAdd(env, chatId, lang, text) {
+  const S = t(lang);
+  const name = String(text || '').trim();
+  if (!name) return sendText(env, chatId, S.mvWatchAsk);
+  let results = [];
+  try { results = await mvSearch(env, name, lang); } catch (e) { results = []; }
+  if (!results.length) {
+    const norm = mvClean(name);
+    try { results = norm ? await mvSearch(env, norm, lang) : []; } catch (e) { results = []; }
+  }
+  if (!results.length) return sendText(env, chatId, S.mvNotFound(name));
+  const top = results[0];
+  const type = top.media_type === 'tv' ? 'tv' : 'movie';
+  let o = null;
+  try { o = await mvDetails(env, type, top.id, lang); } catch (e) { o = null; }
+  const title = (o && o.title) || top.title || top.name || name;
+  const p = (o && o.providers) || { flatrate: [], rent: [], buy: [], free: [], ads: [], link: '' };
+  await run(env,
+    'INSERT INTO movie_watches (bot_key, chat_id, movie_id, media_type, title, lang, base, created_at, checked_at) VALUES (?,?,?,?,?,?,?,?,?) ' +
+    'ON CONFLICT(bot_key, chat_id, movie_id) DO UPDATE SET base = excluded.base, checked_at = excluded.checked_at, lang = excluded.lang',
+    env.BOT_KEY, chatId, top.id, type, title, lang, mvStateKey(p), Date.now(), Date.now());
+  await bump(env, 'mv_watch');
+  const now = mvHasAny(p) ? S.mvWatchNow(title, mvWhereShort(S, p)) : S.mvWatchNone(title);
+  return sendText(env, chatId, now + '\n\n' + S.mvWatchHint);
+}
+
+function mvWhereShort(S, p) {
+  const bits = [];
+  if (p.free.length) bits.push(S.mvFreeTag + ': ' + p.free.join(S.mvSep));
+  if (p.ads.length) bits.push(S.mvAdsTag + ': ' + p.ads.join(S.mvSep));
+  if (p.flatrate.length) bits.push(S.mvSubTag + ': ' + p.flatrate.join(S.mvSep));
+  return bits.join(' · ');
+}
+
+async function mvWatchList(env, chatId, lang) {
+  const S = t(lang);
+  const rows = await q(env, 'SELECT movie_id, media_type, title FROM movie_watches WHERE bot_key = ? AND chat_id = ? ORDER BY created_at DESC LIMIT 20', env.BOT_KEY, chatId);
+  const list = rows.results || [];
+  if (!list.length) return sendText(env, chatId, S.mvWatchEmpty);
+  return sendText(env, chatId, S.mvWatchListHead + '\n\n' + list.map((r) => '• ' + r.title).join('\n') + '\n\n' + S.mvWatchRemoveHint);
+}
+
+async function mvUnwatch(env, chatId, lang, text) {
+  const S = t(lang);
+  const name = String(text || '').trim();
+  if (!name) return sendText(env, chatId, S.mvWatchRemoveHint);
+  const rows = await q(env, 'SELECT movie_id, title FROM movie_watches WHERE bot_key = ? AND chat_id = ?', env.BOT_KEY, chatId);
+  const list = rows.results || [];
+  const hit = list.find((r) => r.title.toLowerCase().includes(name.toLowerCase()));
+  if (!hit) return sendText(env, chatId, S.mvWatchRemoveMiss(name));
+  await run(env, 'DELETE FROM movie_watches WHERE bot_key = ? AND chat_id = ? AND movie_id = ?', env.BOT_KEY, chatId, hit.movie_id);
+  return sendText(env, chatId, S.mvWatchRemoved(hit.title));
+}
+
+// Cron pass: a watched title that gains a legal service in Egypt, or becomes free,
+// gets one message. The stored base is the state the person already knows about.
+async function movieWatchPass(env) {
+  const cutoff = Date.now() - 6 * 3600 * 1000;
+  const rows = await q(env,
+    'SELECT bot_key, chat_id, movie_id, media_type, title, lang, base FROM movie_watches WHERE checked_at < ? ORDER BY checked_at ASC LIMIT 40', cutoff);
+  const list = rows.results || [];
+  if (!list.length) return 0;
+  const bots = {};
+  const botRows = await q(env, 'SELECT key, token, username, kind, lang FROM bots WHERE enabled = 1');
+  for (const b of (botRows.results || [])) bots[b.key] = b;
+  let sent = 0;
+  for (const w of list) {
+    const bot = bots[w.bot_key];
+    if (!bot || !bot.token) continue;
+    const benv = botEnv(env, bot);
+    const S = t(w.lang === 'ar' ? 'ar' : 'en');
+    let eg = null;
+    try { eg = await mvProviders(benv, w.media_type, w.movie_id); } catch (e) { eg = null; }
+    await run(env, 'UPDATE movie_watches SET checked_at = ? WHERE bot_key = ? AND chat_id = ? AND movie_id = ?',
+      Date.now(), w.bot_key, w.chat_id, w.movie_id);
+    if (!eg) continue;
+    const nowKey = mvStateKey(eg);
+    let base = null;
+    try { base = JSON.parse(w.base || 'null'); } catch (e) { base = null; }
+    if (!base) {
+      await run(env, 'UPDATE movie_watches SET base = ? WHERE bot_key = ? AND chat_id = ? AND movie_id = ?', nowKey, w.bot_key, w.chat_id, w.movie_id);
+      continue;
+    }
+    if (nowKey === JSON.stringify({ f: (base.f || []).slice().sort(), a: (base.a || []).slice().sort(), s: (base.s || []).slice().sort() })) continue;
+    const wasFree = (((base.f || []).length) || ((base.a || []).length)) > 0;
+    const isFree = mvIsFree(eg);
+    const gained = eg.flatrate.some((n) => (base.s || []).indexOf(n) < 0) || isFree !== wasFree;
+    if (!gained) {
+      await run(env, 'UPDATE movie_watches SET base = ? WHERE bot_key = ? AND chat_id = ? AND movie_id = ?', nowKey, w.bot_key, w.chat_id, w.movie_id);
+      continue;
+    }
+    const head = isFree && !wasFree ? S.mvAlertFree(w.title) : S.mvAlertNew(w.title);
+    const body = head + '\n\n' + S.mvWhereHead + '\n' + mvWhereShort(S, eg) + (eg.link ? '\n' + eg.link : '');
+    try { await sendText(benv, w.chat_id, body); sent += 1; } catch (e) { /* keep going */ }
+    await run(env, 'UPDATE movie_watches SET base = ? WHERE bot_key = ? AND chat_id = ? AND movie_id = ?', nowKey, w.bot_key, w.chat_id, w.movie_id);
+    await bump(benv, 'mv_alert');
+  }
+  return sent;
+}
+
 async function onMessage(env, msg) {
   const chatId = msg.chat.id;
   const kind = env.BOT_KIND || 'saver';
@@ -2430,6 +2980,7 @@ async function onMessage(env, msg) {
   }
   if (!text) {
     if (kind === 'tasbih') return tasbihShow(env, chatId, lang);
+    if (kind === 'movies') return sendText(env, chatId, t(lang).mvAsk);
     return sendText(env, chatId, t(lang).notALink);
   }
   if (kind === 'contact') {
@@ -2461,6 +3012,7 @@ async function onMessage(env, msg) {
     return supportDm(env, chatId, user, lang, text);
   }
 
+  if (kind === 'movies') return moviesAnswer(env, chatId, lang, text);
   if (kind === 'saver') {
     const found = detect(text);
     if (!found) return sendText(env, chatId, t(lang).notALink);
@@ -2524,10 +3076,21 @@ async function onCommand(env, chatId, user, lang, text) {
         currency: lang === 'en' ? '\n\nSend: 100 USD to EGP' : '\n\nابعت: 100 دولار بالجنيه',
         units: lang === 'en' ? '\n\nSend: 10 km to miles' : '\n\nابعت: 10 كيلو بالميل',
         zakhrafa: lang === 'en' ? '\n\nSend any word and pick a style.' : '\n\nابعت أي كلمة واختار الشكل.',
+        movies: lang === 'en'
+          ? '\n\nSend any film or series name. /trending, /random, /free, /watch <title>, /unwatch <title>.'
+          : '\n\nابعت اسم أي فيلم أو مسلسل. /trending /random /free /watch <الاسم> /unwatch <الاسم>',
       }[kind] || '';
       if (kind === 'tasbih') return sendText(env, chatId, S.tbHelp);
       return sendText(env, chatId, S.help + extra);
     }
+    case '/trending': return kind === 'movies' ? mvTrending(env, chatId, lang) : sendText(env, chatId, S.help);
+    case '/random': return kind === 'movies' ? mvRandom(env, chatId, lang) : sendText(env, chatId, S.help);
+    case '/free': return kind === 'movies' ? mvFree(env, chatId, lang) : sendText(env, chatId, S.help);
+    case '/watch': {
+      if (kind !== 'movies') return sendText(env, chatId, S.help);
+      return arg ? mvWatchAdd(env, chatId, lang, arg) : mvWatchList(env, chatId, lang);
+    }
+    case '/unwatch': return kind === 'movies' ? mvUnwatch(env, chatId, lang, arg) : sendText(env, chatId, S.help);
     case '/tasbih': return tasbihShow(env, chatId, lang);
     case '/remind': {
       if (kind !== 'tasbih') return sendText(env, chatId, S.help);
@@ -2727,6 +3290,16 @@ async function onCallback(env, cq) {
       note = t(lang).tbRemindSet(hm);
     }
     return tg(env, 'editMessageText', { chat_id: chatId, message_id: cq.message.message_id, text: tasbihText(lang, st) + '\n\n' + note, reply_markup: tasbihKb(lang) });
+  }
+  if (data.startsWith('mv:')) {
+    const parts = data.split(':');
+    const type = parts[1] === 'tv' ? 'tv' : 'movie';
+    const id = Number(parts[2]) || 0;
+    if (!id) return null;
+    let o = null;
+    try { o = await mvDetails(env, type, id, lang); } catch (e) { o = null; }
+    if (!o) return sendText(env, cq.message.chat.id, t(lang).mvBusy);
+    return sendText(env, cq.message.chat.id, mvCard(t(lang), lang, o), mvKb(t(lang), o));
   }
   if (data === 'lang') {
     const next = lang === 'ar' ? 'en' : 'ar';
@@ -3388,27 +3961,6 @@ export default {
       return json({ ok: hook.ok, bot: reg, hook });
     }
 
-    // One-time: fills in a bilingual description for bots that have none. Removed after use.
-    if (p === '/admin/describe') {
-      if (!CLAIM || url.searchParams.get('c') !== CLAIM) return json({ ok: false, error: 'forbidden' }, 403);
-      const list = (await q(env, 'SELECT key, token, kind, lang FROM bots WHERE enabled = 1')).results || [];
-      const out = [];
-      for (const b of list) {
-        const benv = Object.assign({}, env, { BOT_KEY: b.key, BOT_TOKEN: b.token, BOT_KIND: b.kind, BOT_LANG: b.lang });
-        const d = await tg(benv, 'getMyDescription', {});
-        const s = await tg(benv, 'getMyShortDescription', {});
-        const curD = (d.ok && d.result && d.result.description) || '';
-        const curS = (s.ok && s.result && s.result.short_description) || '';
-        const prof = PROFILES[b.key] || null;
-        let setD = false;
-        let setS = false;
-        if (!curD && prof) { const r = await tg(benv, 'setMyDescription', { description: prof[0] }); setD = !!(r && r.ok); }
-        if (!curS && prof) { const r = await tg(benv, 'setMyShortDescription', { short_description: prof[1] }); setS = !!(r && r.ok); }
-        out.push({ key: b.key, hadDesc: !!curD, hadShort: !!curS, setD, setS });
-      }
-      return json({ ok: true, out });
-    }
-
     if (p === '/admin/probe') {
       if (!env.SETUP_KEY || url.searchParams.get('key') !== env.SETUP_KEY) return json({ ok: false, error: 'forbidden' }, 403);
       const token = url.searchParams.get('token');
@@ -3484,6 +4036,7 @@ export default {
     const cutoff = Date.now() - 30 * 24 * 3600 * 1000;
     await run(env, 'DELETE FROM events WHERE ts < ?', cutoff);
     try { await remindPass(env); } catch (e) { console.log('remind_error', String((e && e.message) || e)); }
+    try { await movieWatchPass(env); } catch (e) { console.log('watch_error', String((e && e.message) || e)); }
     if (new Date().getUTCHours() >= 6) {
       try { await supportDailySummary(env); } catch (e) { console.log('summary_error', String((e && e.message) || e)); }
     }
