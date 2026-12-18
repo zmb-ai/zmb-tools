@@ -3060,30 +3060,40 @@ async function openrouterChat(env, messages, opts) {
   const key = env.OPENROUTER_API_KEY;
   if (!key) throw new Error('no_key');
   const ctl = new AbortController();
-  const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, o.timeout || 10000);
+  const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, o.timeout || 8000);
   try {
-    const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: 'Bearer ' + key,
-        'HTTP-Referer': 'https://t.me/zmbtools',
-        'X-Title': 'ZMB Tools',
-      },
-      body: JSON.stringify({
-        model: o.model || AI_MODEL,
-        messages,
-        temperature: o.temperature === undefined ? 0.6 : o.temperature,
-        max_tokens: o.maxTokens || 700,
-      }),
-      signal: ctl.signal,
-    });
-    let j = null;
-    try { j = await r.json(); } catch (e) { j = null; }
-    if (!r.ok) throw new Error('http_' + r.status);
-    const txt = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-    if (!txt || !String(txt).trim()) throw new Error('empty');
-    return String(txt).trim();
+    const ladder = o.route === 'strong' ? AI_MODELS_STRONG : AI_MODELS_FAST;
+    const list = o.model ? [o.model] : ladder;
+    let lastErr = null;
+    for (const model of list) {
+      try {
+        const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: 'Bearer ' + key,
+            'HTTP-Referer': 'https://t.me/zmbtools',
+            'X-Title': 'ZMB Tools',
+          },
+          body: JSON.stringify({
+            model,
+            messages,
+            temperature: o.temperature === undefined ? 0.6 : o.temperature,
+            max_tokens: o.maxTokens || 700,
+          }),
+          signal: ctl.signal,
+        });
+        let j = null;
+        try { j = await r.json(); } catch (e) { j = null; }
+        if (!r.ok) { lastErr = new Error('http_' + r.status + ':' + model); continue; }
+        const txt = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+        if (!txt || !String(txt).trim()) { lastErr = new Error('empty:' + model); continue; }
+        return String(txt).trim();
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error('or_failed');
   } finally { clearTimeout(timer); }
 }
 
@@ -3099,7 +3109,26 @@ async function workersAiChat(env, messages) {
 }
 
 /* ---------------- kind: ai ---------------- */
-const AI_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
+// Free models, two ladders. A short question goes to the fast one; a long or
+// analytical one starts at the big model. Either way the next model is the
+// fallback, and Workers AI is the last resort.
+const AI_MODELS_FAST = [
+  'nvidia/nemotron-3.5-lightning:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+];
+const AI_MODELS_STRONG = [
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'nvidia/nemotron-3.5-lightning:free',
+];
+const AI_MODEL = AI_MODELS_STRONG[0];
+
+// Routing rule: length plus the words that mean "do some thinking".
+function aiRoute(text) {
+  const s = String(text || '');
+  if (s.length > 400) return 'strong';
+  if (s.length > 150 && /(اشرح|فسّر|فسر|قارن|حلّل|حلل|خطة|خطّه|بالتفصيل|explain|compare|analy[sz]e|plan|step by step|breakdown)/i.test(s)) return 'strong';
+  return 'fast';
+}
 const AI_USER_DAILY = 20;
 const AI_GLOBAL_DAILY = 800;
 const AI_MAX_CHARS = 2000;
@@ -3224,7 +3253,7 @@ async function aiAnswer(env, chatId, user, lang, text) {
       .concat([{ role: 'user', content: q }]);
     let out = null;
     try {
-      out = await openrouterChat(env, msgs, { maxTokens: 800 });
+      out = await openrouterChat(env, msgs, { maxTokens: 800, route: aiRoute(q) });
     } catch (e1) {
       out = await workersAiChat(env, msgs);
     }
