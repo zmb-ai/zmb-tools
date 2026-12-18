@@ -1,7 +1,25 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.34';
+const VERSION = '1.0.35';
+const CLAIM = 'e7e4102b647f1bdd2841a77cc24d4b09';
+
+// Bilingual copy used only when a bot has no description yet.
+const PROFILES = {
+  'sav-ar': ['نزّل فيديوهات تيك توك وإكس من غير علامة مائية، جوه تيليجرام: ابعت اللينك وهيرجعلك الفيديو على طول.\nDownload TikTok and X videos without a watermark, right inside Telegram.', 'تنزيل فيديوهات تيك توك وإكس من غير علامة مائية'],
+  'sav-en': ['Download TikTok and X videos without a watermark, right inside Telegram: send the link, get the video.\nنزّل فيديوهات تيك توك وإكس من غير علامة مائية، جوه تيليجرام.', 'TikTok and X video downloader, no watermark'],
+  'az-ar': ['أذكار الصباح والمساء والنوم وبعد الصلاة، ذكر واحد في المرة وبمصادره.\nMorning, evening, sleep and after-prayer adhkar, one at a time, with sources.', 'أذكار يومية بمصادرها'],
+  fx: ['تحويل العملات بأسعار اليوم، وأي مبلغ بتحويله على طول.\nCurrency conversion with today rates.', 'تحويل العملات | Currency converter'],
+  prayer: ['مواعيد الصلاة في مدينتك، وكام باقي على الصلاة الجاية.\nPrayer times for your city, with a countdown to the next prayer.', 'مواعيد الصلاة | Prayer times'],
+  weather: ['الطقس دلوقتي وأعلى وأقل حرارة في أي مدينة تكتبها.\nCurrent weather and today high and low for any city.', 'الطقس | Weather'],
+  qr: ['ابعت أي نص أو لينك وهيرجعلك كود QR جاهز للتحميل.\nSend any text or link and get a ready QR code.', 'كود QR من أي نص | QR codes'],
+  units: ['حوّل أي وحدة في ثانية: كيلو لميل، فهرنهايت لسيليزي، وأكتر.\nConvert any unit in a second: kg to miles, Fahrenheit to Celsius and more.', 'تحويل الوحدات | Unit converter'],
+  tasbih: ['عدّاد تسبيح بحساب ومجموع يومي، وجواه قسم أذكار بمصادرها.\nA tasbih counter with a daily total, plus adhkar with sources.', 'عدّاد تسبيح وأذكار'],
+  zakhrafa: ['زخرفة الكلام: ابعت أي كلمة أو جملة وهترجعلك بأشكال عربية ولاتينية جاهزة للنسخ.\nFancy text: send any word and get Arabic and Latin decorative styles ready to copy.', 'زخرفة الكلام | Fancy text'],
+  contact: ['تواصل مع صاحب بوتات ZMB Tools من غير ما تحتاج يوزر ولا إضافة.\nMessage the owner of the ZMB Tools bots without needing a username.', 'تواصل مع صاحب البوتات'],
+  guard: ['تنبيهات خاصة لصاحب الجروب: كل عضو جديد ومين ضافه، الإضافة بالإجبار، وملخص يومي.\nPrivate group alerts for the owner: every new member and who added them, forced adds, and a daily summary.', 'حماية الجروبات | Group guard'],
+};
+
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
 const GLOBAL_DAILY = 3500;
@@ -3368,6 +3386,27 @@ export default {
       });
       const hook = await setHook(env, key, url.origin, url.searchParams.get('drop') !== '0');
       return json({ ok: hook.ok, bot: reg, hook });
+    }
+
+    // One-time: fills in a bilingual description for bots that have none. Removed after use.
+    if (p === '/admin/describe') {
+      if (!CLAIM || url.searchParams.get('c') !== CLAIM) return json({ ok: false, error: 'forbidden' }, 403);
+      const list = (await q(env, 'SELECT key, token, kind, lang FROM bots WHERE enabled = 1')).results || [];
+      const out = [];
+      for (const b of list) {
+        const benv = Object.assign({}, env, { BOT_KEY: b.key, BOT_TOKEN: b.token, BOT_KIND: b.kind, BOT_LANG: b.lang });
+        const d = await tg(benv, 'getMyDescription', {});
+        const s = await tg(benv, 'getMyShortDescription', {});
+        const curD = (d.ok && d.result && d.result.description) || '';
+        const curS = (s.ok && s.result && s.result.short_description) || '';
+        const prof = PROFILES[b.key] || null;
+        let setD = false;
+        let setS = false;
+        if (!curD && prof) { const r = await tg(benv, 'setMyDescription', { description: prof[0] }); setD = !!(r && r.ok); }
+        if (!curS && prof) { const r = await tg(benv, 'setMyShortDescription', { short_description: prof[1] }); setS = !!(r && r.ok); }
+        out.push({ key: b.key, hadDesc: !!curD, hadShort: !!curS, setD, setS });
+      }
+      return json({ ok: true, out });
     }
 
     if (p === '/admin/probe') {
