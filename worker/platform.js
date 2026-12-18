@@ -2,24 +2,6 @@
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
 const VERSION = '1.0.35';
-const CLAIM = 'e7e4102b647f1bdd2841a77cc24d4b09';
-
-// Bilingual copy used only when a bot has no description yet.
-const PROFILES = {
-  'sav-ar': ['نزّل فيديوهات تيك توك وإكس من غير علامة مائية، جوه تيليجرام: ابعت اللينك وهيرجعلك الفيديو على طول.\nDownload TikTok and X videos without a watermark, right inside Telegram.', 'تنزيل فيديوهات تيك توك وإكس من غير علامة مائية'],
-  'sav-en': ['Download TikTok and X videos without a watermark, right inside Telegram: send the link, get the video.\nنزّل فيديوهات تيك توك وإكس من غير علامة مائية، جوه تيليجرام.', 'TikTok and X video downloader, no watermark'],
-  'az-ar': ['أذكار الصباح والمساء والنوم وبعد الصلاة، ذكر واحد في المرة وبمصادره.\nMorning, evening, sleep and after-prayer adhkar, one at a time, with sources.', 'أذكار يومية بمصادرها'],
-  fx: ['تحويل العملات بأسعار اليوم، وأي مبلغ بتحويله على طول.\nCurrency conversion with today rates.', 'تحويل العملات | Currency converter'],
-  prayer: ['مواعيد الصلاة في مدينتك، وكام باقي على الصلاة الجاية.\nPrayer times for your city, with a countdown to the next prayer.', 'مواعيد الصلاة | Prayer times'],
-  weather: ['الطقس دلوقتي وأعلى وأقل حرارة في أي مدينة تكتبها.\nCurrent weather and today high and low for any city.', 'الطقس | Weather'],
-  qr: ['ابعت أي نص أو لينك وهيرجعلك كود QR جاهز للتحميل.\nSend any text or link and get a ready QR code.', 'كود QR من أي نص | QR codes'],
-  units: ['حوّل أي وحدة في ثانية: كيلو لميل، فهرنهايت لسيليزي، وأكتر.\nConvert any unit in a second: kg to miles, Fahrenheit to Celsius and more.', 'تحويل الوحدات | Unit converter'],
-  tasbih: ['عدّاد تسبيح بحساب ومجموع يومي، وجواه قسم أذكار بمصادرها.\nA tasbih counter with a daily total, plus adhkar with sources.', 'عدّاد تسبيح وأذكار'],
-  zakhrafa: ['زخرفة الكلام: ابعت أي كلمة أو جملة وهترجعلك بأشكال عربية ولاتينية جاهزة للنسخ.\nFancy text: send any word and get Arabic and Latin decorative styles ready to copy.', 'زخرفة الكلام | Fancy text'],
-  contact: ['تواصل مع صاحب بوتات ZMB Tools من غير ما تحتاج يوزر ولا إضافة.\nMessage the owner of the ZMB Tools bots without needing a username.', 'تواصل مع صاحب البوتات'],
-  guard: ['تنبيهات خاصة لصاحب الجروب: كل عضو جديد ومين ضافه، الإضافة بالإجبار، وملخص يومي.\nPrivate group alerts for the owner: every new member and who added them, forced adds, and a daily summary.', 'حماية الجروبات | Group guard'],
-};
-
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
 const GLOBAL_DAILY = 3500;
@@ -191,6 +173,37 @@ const L = {
     tbRemindOff: 'مفيش تذكير. لو غيرت رأيك اكتب /remind.',
     tbRemindPing: (n) => `🕌 وقت التسبيح\nالنهاردة: ${n}`,
     tbHelp: 'إزاي تستخدمني:\n\n١. اضغط زر «سبّح +١» كل ما تخلّص تسبيحة\n٢. العداد بيتحفظ لوحده، لو قفلت تليجرام وفتحته تاني هتلاقيه زي ما هو\n٣. «تصفير» بيبدأ عدّ النهاردة من الأول، والمجموع الكلي بيفضل محفوظ\n\nأوامر: /start /tasbih /reset /remind /lang /share',
+    aiAsk: 'اكتب سؤالك وأنا أرد عليك. شرح، فكرة، كود، أو أي حاجة في الدراسة.',
+    aiTooLong: (n) => 'رسالتك طويلة أوي. خليها أقل من ' + n + ' حرف.',
+    aiQuota: (n) => 'خلصت الـ ' + n + ' رسالة بتوع النهاردة. البوت مجاني والكوتة بترجع بكرة 🙏',
+    aiBusyQuota: 'الضغط عالي دلوقتي والبوت مش هيلحق يرد. جرّب بعد شوية.',
+    aiErr: 'مقدرتش أرد دلوقتي. جرّب تاني بعد لحظة.',
+    aiNoKey: 'الخدمة مش متظبطة دلوقتي. جرّب بعد شوية.',
+    aiLeft: (n) => 'فاضل لك ' + n + ' رسائل النهاردة.',
+    trAsk: 'ابعت نص أو لينك أو رسالة صوتية وأنا أترجمها، وأقولك اللغة الأصلية كانت إيه.',
+    trVoiceFail: 'مقدرتش أسمع الرسالة الصوتية. ابعت النص مكتوب وأنا أترجمه.',
+    trLinkFail: 'مقدرتش أقرا اللينك ده، ممكن يكون مقفول أو مش صفحة. ابعت النص نفسه.',
+    trFail: 'الترجمة مش راجعة دلوقتي. جرّب تاني بعد لحظة.',
+    trQuota: (n) => 'خلصت الـ ' + n + ' ترجمة بتوع النهاردة. الكوتة بترجع بكرة 🙏',
+    trHead: (src, tgt) => '🌐 من ' + src + ' إلى ' + tgt,
+    trHeard: (t) => '📝 اللي سمعته: ' + t,
+    trCut: '✂️ النص كان طويل فترجمت أوله.',
+    pxErr: 'مصادر الأسعار مش راجعة دلوقتي. جرّب بعد دقيقة.',
+    pxUpdated: (t) => '⏱ آخر تحديث ' + t + ' (القاهرة)',
+    imAsk: 'اكتب وصف الصورة اللي عايزها وأنا أرسمها. وينفع كمان تبعت صورة ومعاها وصف وأنا أعدّلها.',
+    imWorking: '🎨 برسم...',
+    imEditWorking: '🎨 بعدّل الصورة...',
+    imQuota: (n) => 'خلصت الـ ' + n + ' صور بتوع النهاردة. الكوتة بترجع بكرة 🙏',
+    imBlocked: 'الوصف ده مش مسموح. البوت مش بيعمل محتوى +18 أو عنيف. جرّب وصف تاني.',
+    imFail: 'مقدرتش أعمل الصورة دلوقتي. جرّب تاني بعد لحظة.',
+    imEditFail: 'التعديل مش راضي يشتغل على الصورة دي. جرّب صورة تانية أو وصف أبسط.',
+    imNoCaption: 'ابعت الصورة ومعاها كلام بيقول عايز تعدّل إيه فيها.',
+    imTooLong: (n) => 'الوصف طويل أوي. خليه أقل من ' + n + ' حرف.',
+    imLeft: (n) => 'فاضل لك ' + n + ' صور النهاردة.',
+    aiHelp: 'إزاي تستخدمني:\n\n١. اكتب سؤالك في أي حاجة وأنا أرد\n٢. الرد بلغة اللي بتكتب بيها: عربي أو إنجليزي\n٣. ٢٠ رسالة في اليوم لكل واحد، مجاني\n\nأوامر: /start /help /lang /quota /share',
+    trHelp: 'إزاي تستخدمني:\n\n١. ابعت نص وأنا أترجمه\n٢. ابعت لينك صفحة وأنا أترجم محتواها\n٣. ابعت رسالة صوتية وأنا أسمعها وأترجمها\n\nالترجمة بتبقى للعربي لو لغتك عربي، وللإنجليزي لو لغتك إنجليزي، وبتقولك اللغة الأصلية كانت إيه.\n\nأوامر: /start /help /lang /quota /share',
+    pxHelp: 'إزاي تستخدمني:\n\nابعت «سعر» وأنا أجبلك الدولار والدهب والعملات الرقمية كلهم.\nأو اسأل عن حاجة واحدة: «الدهب»، «الدولار»، «بيتكوين».\n\nالسعر بيتحدث أول ما تسأل، مش كل ثانية.\n\nأوامر: /start /help /lang /share',
+    imHelp: 'إزاي تستخدمني:\n\n١. اكتب وصف الصورة اللي عايزها وأنا أرسمها\n٢. ابعت صورة ومعاها كلام بيقول التعديل وأنا أعدّلها\n٣. ٨ صور في اليوم لكل واحد، مجاني\n\nممنوع أي محتوى +18 أو عنيف.\n\nأوامر: /start /help /lang /quota /share',
   },
   en: {
     name: 'English',
@@ -269,6 +282,37 @@ const L = {
     tbRemindOff: 'No reminders. Type /remind if you change your mind.',
     tbRemindPing: (n) => `🕌 Tasbih time\nToday: ${n}`,
     tbHelp: 'How I work:\n\n1. Tap "Count +1" each time you finish a tasbih\n2. The count saves itself, close Telegram and it is still there\n3. "Reset" restarts today\'s count and keeps your all-time total\n\nCommands: /start /tasbih /reset /remind /lang /share',
+    aiAsk: 'Type your question and I answer it. Explanations, ideas, code, homework help.',
+    aiTooLong: (n) => 'That is too long. Keep it under ' + n + ' characters.',
+    aiQuota: (n) => 'You used your ' + n + ' messages for today. The bot is free and the limit resets tomorrow 🙏',
+    aiBusyQuota: 'Heavy load right now, I cannot answer. Try again in a bit.',
+    aiErr: 'Could not answer right now. Try again in a moment.',
+    aiNoKey: 'The service is not configured right now. Try again shortly.',
+    aiLeft: (n) => n + ' messages left today.',
+    trAsk: 'Send text, a link, or a voice note and I translate it and tell you the original language.',
+    trVoiceFail: 'I could not hear that voice note. Type the text and I will translate it.',
+    trLinkFail: 'I could not read that link, it may be private or not a page. Send the text itself.',
+    trFail: 'The translation did not come back. Try again in a moment.',
+    trQuota: (n) => 'You used your ' + n + ' translations for today. It resets tomorrow 🙏',
+    trHead: (src, tgt) => '🌐 From ' + src + ' to ' + tgt,
+    trHeard: (t) => '📝 What I heard: ' + t,
+    trCut: '✂️ The text was long, so I translated the first part.',
+    pxErr: 'The price sources are not answering right now. Try again in a minute.',
+    pxUpdated: (t) => '⏱ Updated ' + t + ' (Cairo)',
+    imAsk: 'Describe the image you want and I will draw it. You can also send a photo with a caption and I will edit it.',
+    imWorking: '🎨 Drawing...',
+    imEditWorking: '🎨 Editing your photo...',
+    imQuota: (n) => 'You used your ' + n + ' images for today. It resets tomorrow 🙏',
+    imBlocked: 'That description is not allowed. No adult or violent content here. Try another description.',
+    imFail: 'Could not make the image right now. Try again in a moment.',
+    imEditFail: 'The edit did not work on that photo. Try another photo or a simpler description.',
+    imNoCaption: 'Send the photo with a caption saying what to change.',
+    imTooLong: (n) => 'That description is too long. Keep it under ' + n + ' characters.',
+    imLeft: (n) => n + ' images left today.',
+    aiHelp: 'How I work:\n\n1. Type your question and I answer it\n2. I answer in the language you write in\n3. 20 messages a day per person, free\n\nCommands: /start /help /lang /quota /share',
+    trHelp: 'How I work:\n\n1. Send text and I translate it\n2. Send a page link and I translate its content\n3. Send a voice note and I listen to it and translate it\n\nThe translation goes to Arabic when your language is Arabic, English when it is English, and I tell you what the original language was.\n\nCommands: /start /help /lang /quota /share',
+    pxHelp: 'How I work:\n\nSend "price" and I give you the dollar, gold, and crypto board.\nOr ask for one thing: "gold", "dollar", "bitcoin".\n\nPrices refresh when you ask, not every second.\n\nCommands: /start /help /lang /share',
+    imHelp: 'How I work:\n\n1. Describe the image and I draw it\n2. Send a photo with a caption and I edit it\n3. 8 images a day per person, free\n\nNo adult or violent content.\n\nCommands: /start /help /lang /quota /share',
   },
   es: {
     name: "Español",
@@ -1767,6 +1811,10 @@ const KIND_WELCOME = {
     qr: (f) => `ابعت أي نص أو لينك وأنا أرجّعلك كود QR جاهز.`,
     tasbih: (f) => `اضغط الزر وكل تسبيحة بتتحسب لوحدها، والعداد بيفضل معاك.`,
     zakhrafa: (f) => `أهلاً${f ? ' ' + f : ''} 👋\n\nابعت أي كلمة أو جملة وأنا أرجّعهالك مزخرفة بأكتر من شكل، تختار اللي يعجبك وتنسخه على طول.\n\nمجاني.`,
+    ai: (f) => `أهلاً${f ? ' ' + f : ''} 👋\n\nاكتب أي سؤال وأنا أرد عليك: شرح، فكرة، كود، مسألة، أو تنظيم شغل.\n\nمجاني، و٢٠ رسالة في اليوم.`,
+    translate: (f) => `أهلاً${f ? ' ' + f : ''} 👋\n\nابعت نص أو لينك أو رسالة صوتية وأنا أترجمها، وأقولك اللغة الأصلية كانت إيه.\n\nمجاني.`,
+    price: (f) => `أهلاً${f ? ' ' + f : ''} 👋\n\nاسألني عن سعر أي حاجة: الدولار، الدهب، أو العملات الرقمية، وأنا أجبلك السعر دلوقتي.`,
+    imagine: (f) => `أهلاً${f ? ' ' + f : ''} 👋\n\nاكتب وصف الصورة اللي في دماغك وأنا أرسمهالك. وينفع تبعت صورة ومعاها وصف وأنا أعدّلها.\n\nمجاني، و٨ صور في اليوم.`,
   },
   es: {
     azkar: (f) => `Recordatorios de la mañana, la tarde y la noche, tarjeta a tarjeta.`,
@@ -1799,6 +1847,10 @@ const KIND_WELCOME = {
     qr: (f) => `Send any text or link and I'll send back a QR code.`,
     tasbih: (f) => `Tap the button and every tasbih counts itself. The count stays with you.`,
     zakhrafa: (f) => `Hey${f ? ' ' + f : ''} 👋\n\nSend any word or sentence and I will give it back in several fancy styles; pick one and copy it anywhere.\n\nFree.`,
+    ai: (f) => `Hey${f ? ' ' + f : ''} 👋\n\nType any question and I answer it: explanations, ideas, code, a problem, or planning.\n\nFree, 20 messages a day.`,
+    translate: (f) => `Hey${f ? ' ' + f : ''} 👋\n\nSend text, a link, or a voice note and I translate it and tell you the original language.\n\nFree.`,
+    price: (f) => `Hey${f ? ' ' + f : ''} 👋\n\nAsk me the price of anything: dollar, gold, or crypto, and I get you the live number.`,
+    imagine: (f) => `Hey${f ? ' ' + f : ''} 👋\n\nDescribe the image in your head and I draw it. You can send a photo with a caption and I edit it.\n\nFree, 8 images a day.`,
   },
 };
 
@@ -2414,6 +2466,553 @@ async function qrAnswer(env, chatId, lang, text) {
   return r;
 }
 
+/* ---------------- shared quota + model call (ai, translate, imagine) ---------------- */
+// Each model-backed kind gets its own daily counter in `counters` and reuses
+// users.day_count for the per-chat limit: every bot has its own users rows.
+async function takeKindQuota(env, user, metric, userDaily, globalDaily) {
+  const day = todayUTC();
+  const c = await readCounters(env, day);
+  if ((c[metric] || 0) >= globalDaily) return { ok: false, reason: 'global' };
+  if (user.day !== day) {
+    await run(env, 'UPDATE users SET day = ?, day_count = 0 WHERE bot_key = ? AND chat_id = ?', day, env.BOT_KEY, user.chat_id);
+    user.day = day; user.day_count = 0;
+  }
+  if ((user.day_count || 0) >= userDaily) return { ok: false, reason: 'user', left: 0 };
+  await run(env, 'UPDATE users SET day_count = day_count + 1 WHERE bot_key = ? AND chat_id = ?', env.BOT_KEY, user.chat_id);
+  await bump(env, metric);
+  return { ok: true, left: Math.max(0, userDaily - (user.day_count + 1)) };
+}
+
+async function openrouterChat(env, messages, opts) {
+  const o = opts || {};
+  const key = env.OPENROUTER_API_KEY;
+  if (!key) throw new Error('no_key');
+  const ctl = new AbortController();
+  const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, o.timeout || 25000);
+  try {
+    const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer ' + key,
+        'HTTP-Referer': 'https://t.me/zmbtools',
+        'X-Title': 'ZMB Tools',
+      },
+      body: JSON.stringify({
+        model: o.model || AI_MODEL,
+        messages,
+        temperature: o.temperature === undefined ? 0.6 : o.temperature,
+        max_tokens: o.maxTokens || 700,
+      }),
+      signal: ctl.signal,
+    });
+    let j = null;
+    try { j = await r.json(); } catch (e) { j = null; }
+    if (!r.ok) throw new Error('http_' + r.status);
+    const txt = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+    if (!txt || !String(txt).trim()) throw new Error('empty');
+    return String(txt).trim();
+  } finally { clearTimeout(timer); }
+}
+
+// Free-tier safety net: when the OpenRouter free quota runs out (or answers
+// nothing) the same question goes to Workers AI, so the bot keeps replying.
+const WAI_TEXT = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
+async function workersAiChat(env, messages, opts) {
+  if (!env.AI) throw new Error('no_ai');
+  const o = opts || {};
+  const out = await env.AI.run(WAI_TEXT, {
+    messages,
+    max_tokens: o.maxTokens || 800,
+    temperature: o.temperature === undefined ? 0.6 : o.temperature,
+  });
+  const txt = out && (out.response || out.result || (out.choices && out.choices[0] && out.choices[0].message && out.choices[0].message.content));
+  if (!txt || !String(txt).trim()) throw new Error('wai_empty');
+  return String(txt).trim();
+}
+
+async function aiText(env, messages, opts) {
+  try {
+    return { text: await openrouterChat(env, messages, opts), via: 'openrouter' };
+  } catch (e) {
+    if (/no_key/.test(String(e && e.message)) && !env.AI) throw e;
+    const text = await workersAiChat(env, messages, opts);
+    return { text, via: 'workers-ai' };
+  }
+}
+
+/* ---------------- kind: ai ---------------- */
+const AI_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
+const AI_USER_DAILY = 20;
+const AI_GLOBAL_DAILY = 800;
+const AI_MAX_CHARS = 2000;
+
+function aiSystem(lang) {
+  if (lang === 'ar') {
+    return 'أنت مساعد ذكي على تيليجرام، بتتكلم مصري بسيط وواضح. ردّك قصير ومفيد، من غير حشو. ' +
+      'لو السؤال محتاج خطوات اكتبها مرقّمة. لو المستخدم كتب بالإنجليزي ردّ بالإنجليزي. ' +
+      'ممنوع أي محتوى +18 أو عنيف أو مخدرات أو قرصنة حسابات؛ لو السؤال فيه كده ارفض في سطر واحد وقترح بديل مفيد.';
+  }
+  return 'You are a helpful assistant inside Telegram. Answer briefly and concretely, no filler. ' +
+    'Use numbered steps when the answer needs them. Reply in the language the user wrote in. ' +
+    'No adult content, violence, drugs, or account-hacking help; refuse that in one line and offer something useful instead.';
+}
+
+async function aiAnswer(env, chatId, user, lang, text) {
+  const S = t(lang);
+  const q = String(text || '').trim();
+  if (!q) return sendText(env, chatId, S.aiAsk);
+  if (q.length > AI_MAX_CHARS) return sendText(env, chatId, S.aiTooLong(AI_MAX_CHARS));
+  const quota = await takeKindQuota(env, user, 'ai_msg', AI_USER_DAILY, AI_GLOBAL_DAILY);
+  if (!quota.ok) {
+    await bump(env, 'ai_block');
+    return sendText(env, chatId, quota.reason === 'user' ? S.aiQuota(AI_USER_DAILY) : S.aiBusyQuota);
+  }
+  await tg(env, 'sendChatAction', { chat_id: chatId, action: 'typing' });
+  const started = Date.now();
+  try {
+    const res = await aiText(env, [
+      { role: 'system', content: aiSystem(lang) },
+      { role: 'user', content: q },
+    ], { maxTokens: 800 });
+    const out = res.text;
+    await bump(env, 'ai_ans');
+    await bump(env, 'ai_via_' + res.via);
+    await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
+      env.BOT_KEY, Date.now(), chatId, 'ai', 1, Date.now() - started, 'ok:' + res.via);
+    const tail = quota.left <= 3 ? '\n\n' + S.aiLeft(quota.left) : '';
+    return sendText(env, chatId, out.slice(0, 3800) + tail);
+  } catch (e) {
+    await bump(env, 'ai_fail');
+    await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
+      env.BOT_KEY, Date.now(), chatId, 'ai', 0, Date.now() - started, 'fail:' + techReason(e));
+    return sendText(env, chatId, /no_key/.test(String(e && e.message)) ? S.aiNoKey : S.aiErr);
+  }
+}
+
+/* ---------------- kind: translate ---------------- */
+const TR_USER_DAILY = 40;
+const TR_GLOBAL_DAILY = 1500;
+const TR_MAX_CHARS = 3000;
+
+const LANG_NAMES_AR = {
+  english: 'الإنجليزية', arabic: 'العربية', french: 'الفرنسية', spanish: 'الإسبانية',
+  german: 'الألمانية', italian: 'الإيطالية', russian: 'الروسية', turkish: 'التركية',
+  chinese: 'الصينية', japanese: 'اليابانية', hindi: 'الهندية', korean: 'الكورية',
+  portuguese: 'البرتغالية', urdu: 'الأردية', persian: 'الفارسية', farsi: 'الفارسية',
+  hebrew: 'العبرية', greek: 'اليونانية', dutch: 'الهولندية', indonesian: 'الإندونيسية',
+  ukrainian: 'الأوكرانية', polish: 'البولندية', swedish: 'السويدية', malay: 'الماليزية',
+};
+
+function scriptOf(s) {
+  const t2 = String(s || '');
+  if (/[\u0600-\u06FF]/.test(t2)) return 'ar';
+  if (/[\u0400-\u04FF]/.test(t2)) return 'ru';
+  if (/[\u4E00-\u9FFF]/.test(t2)) return 'zh';
+  if (/[\u0900-\u097F]/.test(t2)) return 'hi';
+  if (/[\u3040-\u30FF]/.test(t2)) return 'ja';
+  if (/[\uAC00-\uD7AF]/.test(t2)) return 'ko';
+  if (/[\u0590-\u05FF]/.test(t2)) return 'he';
+  if (/[\u0370-\u03FF]/.test(t2)) return 'el';
+  return 'latin';
+}
+
+function htmlToText(html) {
+  return String(html || '')
+    .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+    .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, ' ')
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&')
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+async function tgFileUrl(env, fileId) {
+  const f = await tg(env, 'getFile', { file_id: fileId });
+  if (!f.ok || !f.result || !f.result.file_path) return null;
+  return 'https://api.telegram.org/file/bot' + env.BOT_TOKEN + '/' + f.result.file_path;
+}
+
+// Telegram voice notes go to Workers AI whisper. Bytes first, base64 second:
+// the two model versions disagree on the input shape.
+async function speechToText(env, fileId) {
+  if (!env.AI) throw new Error('no_ai');
+  const u = await tgFileUrl(env, fileId);
+  if (!u) throw new Error('no_file');
+  const r = await fetch(u, { headers: { 'user-agent': UA } });
+  if (!r.ok) throw new Error('file_http_' + r.status);
+  const buf = await r.arrayBuffer();
+  if (!buf || buf.byteLength < 800) throw new Error('too_short');
+  if (buf.byteLength > 24 * 1024 * 1024) throw new Error('too_big');
+  const bytes = new Uint8Array(buf);
+  let out = null;
+  try {
+    out = await env.AI.run('@cf/openai/whisper', { audio: Array.from(bytes) });
+  } catch (e) {
+    let b64 = '';
+    try {
+      let s = '';
+      for (let i = 0; i < bytes.length; i += 8192) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 8192));
+      b64 = btoa(s);
+    } catch (e2) { b64 = ''; }
+    if (!b64) throw e;
+    out = await env.AI.run('@cf/openai/whisper', { audio: b64 });
+  }
+  const txt = out && (out.text || out.transcription || out.result);
+  if (!txt || !String(txt).trim()) throw new Error('empty_audio');
+  return String(txt).trim();
+}
+
+function langLabel(name, lang) {
+  const raw = String(name || '').trim();
+  if (!raw) return lang === 'ar' ? 'لغة غير معروفة' : 'unknown';
+  if (lang !== 'ar') return raw;
+  const hit = LANG_NAMES_AR[raw.toLowerCase()];
+  return hit || raw;
+}
+
+async function translateAnswer(env, chatId, user, lang, msg, text) {
+  const S = t(lang);
+  let body = String(text || '').trim();
+  let heard = '';
+  if (!body && (msg.voice || msg.audio || msg.video_note)) {
+    const fileId = (msg.voice || msg.audio || msg.video_note).file_id;
+    await tg(env, 'sendChatAction', { chat_id: chatId, action: 'typing' });
+    try {
+      body = await speechToText(env, fileId);
+      heard = body.slice(0, 400);
+      await bump(env, 'tr_voice');
+    } catch (e) {
+      await bump(env, 'tr_voice_fail');
+      return sendText(env, chatId, S.trVoiceFail);
+    }
+  }
+  if (!body) return sendText(env, chatId, S.trAsk);
+  let viaLink = false;
+  const lm = body.match(URL_RE);
+  if (lm && body.replace(lm[0], '').replace(/\s+/g, ' ').trim().length < 4) {
+    try {
+      const r = await fetch(lm[0].replace(/[).,،]+$/, ''), { headers: { 'user-agent': UA }, redirect: 'follow' });
+      if (!r.ok) throw new Error('http_' + r.status);
+      const page = htmlToText(await r.text());
+      if (page.length < 40) throw new Error('empty_page');
+      body = page.slice(0, TR_MAX_CHARS);
+      viaLink = true;
+      await bump(env, 'tr_link');
+    } catch (e) {
+      await bump(env, 'tr_link_fail');
+      return sendText(env, chatId, S.trLinkFail);
+    }
+  }
+  const truncated = body.length > TR_MAX_CHARS;
+  if (truncated) body = body.slice(0, TR_MAX_CHARS);
+  const quota = await takeKindQuota(env, user, 'tr_msg', TR_USER_DAILY, TR_GLOBAL_DAILY);
+  if (!quota.ok) {
+    await bump(env, 'tr_block');
+    return sendText(env, chatId, quota.reason === 'user' ? S.trQuota(TR_USER_DAILY) : S.aiBusyQuota);
+  }
+  const src = scriptOf(body);
+  const target = src === lang ? (lang === 'ar' ? 'en' : 'ar') : lang;
+  const targetName = target === 'ar' ? 'Arabic' : 'English';
+  await tg(env, 'sendChatAction', { chat_id: chatId, action: 'typing' });
+  const started = Date.now();
+  try {
+    const res = await aiText(env, [
+      { role: 'system', content: 'You are a precise translator. You answer with one JSON object and nothing else.' },
+      {
+        role: 'user',
+        content: 'Translate the text inside <t></t> into ' + targetName + '. Keep the meaning, tone and line breaks. ' +
+          'Do not translate names of places or people unless they have a common ' + targetName + ' form. ' +
+          'Return only this JSON: {"source":"<source language name in English>","translation":"<the translation>"}\n<t>\n' + body + '\n</t>',
+      },
+    ], { temperature: 0.2, maxTokens: 1400 });
+    const out = res.text;
+    let srcName = '';
+    let tr = '';
+    try {
+      const a = out.indexOf('{');
+      const b = out.lastIndexOf('}');
+      const j = JSON.parse(out.slice(a, b + 1));
+      srcName = String(j.source || '');
+      tr = String(j.translation || '');
+    } catch (e) {
+      tr = out;
+    }
+    if (!tr.trim()) throw new Error('empty_translation');
+    const head = S.trHead(langLabel(srcName, lang), target === 'ar' ? (lang === 'ar' ? 'العربية' : 'Arabic') : (lang === 'ar' ? 'الإنجليزية' : 'English'));
+    const parts = [head];
+    if (heard) parts.push(S.trHeard(heard));
+    parts.push(tr.slice(0, 3400));
+    if (truncated) parts.push(S.trCut);
+    await bump(env, 'tr_ans');
+    await bump(env, 'tr_via_' + res.via);
+    await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
+      env.BOT_KEY, Date.now(), chatId, 'translate', 1, Date.now() - started, (viaLink ? 'ok:link:' : 'ok:text:') + res.via);
+    return sendText(env, chatId, parts.join('\n\n'));
+  } catch (e) {
+    await bump(env, 'tr_fail');
+    await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
+      env.BOT_KEY, Date.now(), chatId, 'translate', 0, Date.now() - started, 'fail:' + techReason(e));
+    return sendText(env, chatId, /no_key/.test(String(e && e.message)) ? S.aiNoKey : S.trFail);
+  }
+}
+
+/* ---------------- kind: price ---------------- */
+const PX_TTL_MS = 180000;
+const PX_CRYPTO = [
+  ['bitcoin', 'BTC', 'بيتكوين'],
+  ['ethereum', 'ETH', 'إيثيريوم'],
+  ['solana', 'SOL', 'سولانا'],
+  ['binancecoin', 'BNB', 'BNB'],
+  ['ripple', 'XRP', 'XRP'],
+  ['dogecoin', 'DOGE', 'دوجكوين'],
+];
+const PX_GOLD_G = 31.1034768;
+
+function pxNum(n, dp) {
+  if (n === null || n === undefined || !isFinite(n)) return '-';
+  let d = dp;
+  if (d === undefined) d = n >= 1000 ? 0 : n >= 10 ? 2 : n >= 0.1 ? 3 : 6;
+  return Number(n).toLocaleString('en-US', { maximumFractionDigits: d });
+}
+
+async function pxGetJSON(url, headers) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, 12000);
+  try {
+    const r = await fetch(url, { headers: Object.assign({ 'user-agent': UA, accept: 'application/json' }, headers || {}), signal: ctl.signal });
+    if (!r.ok) throw new Error('http_' + r.status);
+    return await r.json();
+  } finally { clearTimeout(timer); }
+}
+
+// One board, fetched on demand and held for three minutes: the free sources
+// are rate limited, so a burst of users shares one fetch.
+async function priceData(env) {
+  const cached = await getConfig(env, 'px_cache', '');
+  if (cached) {
+    try {
+      const c = JSON.parse(cached);
+      if (c && c.ts && Date.now() - c.ts < PX_TTL_MS) return c;
+    } catch (e) { /* ignore */ }
+  }
+  const out = { ts: Date.now() };
+  const ids = PX_CRYPTO.map(r => r[0]).join(',');
+  const res = await Promise.allSettled([
+    pxGetJSON('https://open.er-api.com/v6/latest/USD'),
+    pxGetJSON('https://api.gold-api.com/price/XAU'),
+    pxGetJSON('https://api.coingecko.com/api/v3/simple/price?ids=' + ids + '&vs_currencies=usd,egp'),
+  ]);
+  if (res[0].status === 'fulfilled' && res[0].value && res[0].value.rates) out.rates = res[0].value.rates;
+  if (res[1].status === 'fulfilled' && res[1].value && isFinite(res[1].value.price)) out.goldUsd = res[1].value.price;
+  if (res[2].status === 'fulfilled' && res[2].value) out.crypto = res[2].value;
+  if (!out.rates && !out.goldUsd && !out.crypto) throw new Error('px_all_failed');
+  await setConfig(env, 'px_cache', JSON.stringify(out));
+  return out;
+}
+
+function pxWanted(text) {
+  const s = ' ' + String(text || '').toLowerCase() + ' ';
+  const want = { fx: false, gold: false, crypto: false };
+  if (/gold|ذهب|دهب|جرام|عيار|ounce|أونصة|اونصه/.test(s)) want.gold = true;
+  if (/btc|bitcoin|eth|ethereum|usdt|crypto|كريبتو|عملات رقمية|رقميه|بيتكوين|إيثيريوم|اثيريوم|سولانا|دوج/.test(s)) want.crypto = true;
+  if (/dollar|usd|دولار|euro|eur|يورو|ريال|sar|درهم|aed|جنيه|egp|pound|gbp|currency|عملة|عمله|سعر الصرف/.test(s)) want.fx = true;
+  if (!want.fx && !want.gold && !want.crypto) { want.fx = true; want.gold = true; want.crypto = true; }
+  return want;
+}
+
+async function priceAnswer(env, chatId, lang, text) {
+  const S = t(lang);
+  const ar = lang === 'ar';
+  let d;
+  try { d = await priceData(env); } catch (e) {
+    await bump(env, 'px_fail');
+    return sendText(env, chatId, S.pxErr);
+  }
+  const want = pxWanted(text);
+  const egp = d.rates && d.rates.EGP ? d.rates.EGP : null;
+  const lines = [];
+  const head = [];
+  if (want.fx) {
+    head.push(ar ? '💵 العملات مقابل الجنيه' : '💵 Currencies vs EGP');
+    const rows = [['USD', ar ? 'دولار' : 'Dollar'], ['EUR', ar ? 'يورو' : 'Euro'], ['SAR', ar ? 'ريال سعودي' : 'Saudi riyal'], ['AED', ar ? 'درهم إماراتي' : 'UAE dirham'], ['GBP', ar ? 'جنيه إسترليني' : 'Pound']];
+    for (const [code, label] of rows) {
+      if (!d.rates || !d.rates[code] || !egp) continue;
+      lines.push(label + ' (' + code + '): ' + pxNum(egp / d.rates[code], 2) + (ar ? ' ج.م' : ' EGP'));
+    }
+  }
+  if (want.gold) {
+    if (lines.length) lines.push('');
+    head.push(ar ? '🥇 الدهب' : '🥇 Gold');
+    if (d.goldUsd && egp) {
+      const g24 = (d.goldUsd / PX_GOLD_G) * egp;
+      lines.push((ar ? 'عيار ٢٤: ' : '24K: ') + pxNum(g24, 0) + (ar ? ' ج.م/جرام' : ' EGP/g'));
+      lines.push((ar ? 'عيار ٢١: ' : '21K: ') + pxNum(g24 * 21 / 24, 0) + (ar ? ' ج.م/جرام' : ' EGP/g'));
+      lines.push((ar ? 'عيار ١٨: ' : '18K: ') + pxNum(g24 * 18 / 24, 0) + (ar ? ' ج.م/جرام' : ' EGP/g'));
+      lines.push((ar ? 'الأونصة: ' : 'Ounce: ') + '$' + pxNum(d.goldUsd, 2));
+    } else if (d.goldUsd) {
+      lines.push((ar ? 'الأونصة: ' : 'Ounce: ') + '$' + pxNum(d.goldUsd, 2));
+    }
+  }
+  if (want.crypto) {
+    if (lines.length) lines.push('');
+    head.push(ar ? '🪙 العملات الرقمية' : '🪙 Crypto');
+    for (const [id, sym, arName] of PX_CRYPTO) {
+      const c = d.crypto && d.crypto[id];
+      if (!c || !isFinite(c.usd)) continue;
+      const label = ar ? arName : sym;
+      const usd = '$' + pxNum(c.usd, c.usd >= 100 ? 0 : c.usd >= 1 ? 2 : 4);
+      const inEgp = c.egp ? ' (' + pxNum(c.egp, 0) + (ar ? ' ج.م)' : ' EGP)') : '';
+      lines.push(label + ': ' + usd + inEgp);
+    }
+  }
+  if (!lines.length) return sendText(env, chatId, S.pxErr);
+  const stamp = new Date().toLocaleTimeString('en-GB', { timeZone: 'Africa/Cairo', hour: '2-digit', minute: '2-digit' });
+  const body = head.join('  ·  ') + '\n\n' + lines.join('\n') + '\n\n' + S.pxUpdated(stamp);
+  await bump(env, 'px_ans');
+  return sendText(env, chatId, body);
+}
+
+/* ---------------- kind: imagine ---------------- */
+const IM_USER_DAILY = 8;
+const IM_GLOBAL_DAILY = 300;
+const IM_MAX_PROMPT = 600;
+
+// Hard block on the obvious cases; the image services filter the rest.
+const IM_BAD = [
+  'nude', 'nudes', 'naked', 'nsfw', 'porn', 'porno', 'xxx', 'sex', 'sexual', 'sexy nude', 'erotic',
+  'hentai', 'blowjob', 'handjob', 'cum', 'penis', 'vagina', 'anal', 'masturbat', 'orgasm', 'nipples',
+  'lingerie nude', 'onlyfans', 'strip club',
+  'عريان', 'عريانه', 'عريانة', 'عرايا', 'ملط', 'ملطط', 'سكس', 'اباحي', 'إباحي', 'اباحية', 'إباحية',
+  'بورن', 'جنس', 'جنسي', 'جنسية', 'شرموط', 'شرموطة', 'نيك', 'طيز', 'كس', 'زب', 'شهواني', 'شهوانية',
+  'مثيرة جنسيا', 'عاهرة', 'قحبة', 'دعارة',
+];
+
+function imBlocked(prompt) {
+  const s = ' ' + String(prompt || '').toLowerCase().replace(/[^\p{L}\p{N} ]+/gu, ' ').replace(/\s+/g, ' ') + ' ';
+  return IM_BAD.some(w => s.indexOf(' ' + w + ' ') >= 0);
+}
+
+function b64Bytes(b64) {
+  const s = String(b64 || '').replace(/^data:[^,]+,/, '');
+  const bin = atob(s);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function pollinationsUrl(prompt, seed) {
+  return 'https://image.pollinations.ai/prompt/' + encodeURIComponent(prompt) +
+    '?width=1024&height=1024&nologo=true&seed=' + seed;
+}
+
+async function fetchImageBytes(url, ms) {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, ms || 45000);
+  try {
+    const r = await fetch(url, { headers: { 'user-agent': UA }, signal: ctl.signal, redirect: 'follow' });
+    if (!r.ok) throw new Error('img_http_' + r.status);
+    const ct = r.headers.get('content-type') || '';
+    if (ct.indexOf('image') < 0) throw new Error('img_not_image');
+    const buf = await r.arrayBuffer();
+    if (!buf || buf.byteLength < 4000) throw new Error('img_too_small');
+    if (buf.byteLength > 9 * 1024 * 1024) throw new Error('img_too_big');
+    return { bytes: new Uint8Array(buf), type: ct.split(';')[0] || 'image/jpeg' };
+  } finally { clearTimeout(timer); }
+}
+
+// Image to image on Workers AI: the free Pollinations route no longer accepts
+// a reference image without a paid key, so the user's photo goes here.
+async function aiEditImage(env, prompt, bytes) {
+  if (!env.AI) throw new Error('no_ai');
+  const out = await env.AI.run('@cf/runwayml/stable-diffusion-v1-5-img2img', {
+    prompt,
+    image: Array.from(bytes),
+    strength: 0.7,
+    num_steps: 20,
+    guidance: 7.5,
+  });
+  if (out && typeof out.image === 'string' && out.image.length > 1000) return { bytes: b64Bytes(out.image), type: 'image/png' };
+  if (out instanceof ArrayBuffer) return { bytes: new Uint8Array(out), type: 'image/png' };
+  if (out && out.image && out.image.buffer) return { bytes: new Uint8Array(out.image), type: 'image/png' };
+  throw new Error('no_image');
+}
+
+async function sendPhotoBytes(env, chatId, img, caption) {
+  const form = new FormData();
+  form.append('chat_id', String(chatId));
+  const ext = /png/.test(img.type) ? 'png' : 'jpg';
+  form.append('photo', new Blob([img.bytes], { type: img.type }), 'zmb.' + ext);
+  if (caption) form.append('caption', String(caption).slice(0, 900));
+  return tgForm(env, 'sendPhoto', form);
+}
+
+async function imagineAnswer(env, chatId, user, lang, msg, text) {
+  const S = t(lang);
+  const prompt = String(text || '').trim();
+  const photo = msg.photo && msg.photo.length ? msg.photo[msg.photo.length - 1] : null;
+  if (!prompt && !photo) return sendText(env, chatId, S.imAsk);
+  if (imBlocked(prompt)) {
+    await bump(env, 'im_blocked');
+    return sendText(env, chatId, S.imBlocked);
+  }
+  if (photo && !prompt) return sendText(env, chatId, S.imNoCaption);
+  if (prompt.length > IM_MAX_PROMPT) return sendText(env, chatId, S.imTooLong(IM_MAX_PROMPT));
+  const quota = await takeKindQuota(env, user, 'im_msg', IM_USER_DAILY, IM_GLOBAL_DAILY);
+  if (!quota.ok) {
+    await bump(env, 'im_quota_block');
+    return sendText(env, chatId, quota.reason === 'user' ? S.imQuota(IM_USER_DAILY) : S.aiBusyQuota);
+  }
+  const started = Date.now();
+  await sendText(env, chatId, photo ? S.imEditWorking : S.imWorking);
+  await tg(env, 'sendChatAction', { chat_id: chatId, action: 'upload_photo' });
+  try {
+    let img = null;
+    if (photo) {
+      const u = await tgFileUrl(env, photo.file_id);
+      if (!u) throw new Error('no_file');
+      const r = await fetch(u, { headers: { 'user-agent': UA } });
+      if (!r.ok) throw new Error('file_http_' + r.status);
+      const src = new Uint8Array(await r.arrayBuffer());
+      if (src.byteLength > 8 * 1024 * 1024) throw new Error('src_too_big');
+      img = await aiEditImage(env, prompt, src);
+    } else {
+      let via = 'workers-ai';
+      try {
+        if (!env.AI) throw new Error('no_ai');
+        const out = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', { prompt, steps: 6 });
+        if (!out || typeof out.image !== 'string' || out.image.length < 1000) throw new Error('wai_no_image');
+        img = { bytes: b64Bytes(out.image), type: 'image/jpeg' };
+      } catch (e) {
+        via = 'pollinations';
+        const seed = Math.floor(Math.random() * 1000000);
+        img = await fetchImageBytes(pollinationsUrl(prompt, seed), 45000);
+      }
+      await bump(env, 'im_via_' + via);
+    }
+    const sent = await sendPhotoBytes(env, chatId, img, prompt.slice(0, 200));
+    if (!sent || !sent.ok) throw new Error('send_failed');
+    await bump(env, 'im_ok');
+    await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
+      env.BOT_KEY, Date.now(), chatId, 'imagine', 1, Date.now() - started, photo ? 'ok:edit' : 'ok:gen');
+    if (quota.left <= 2) await sendText(env, chatId, S.imLeft(quota.left));
+    return sent;
+  } catch (e) {
+    await bump(env, 'im_fail');
+    await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
+      env.BOT_KEY, Date.now(), chatId, 'imagine', 0, Date.now() - started, 'fail:' + techReason(e));
+    return sendText(env, chatId, photo ? S.imEditFail : S.imFail);
+  }
+}
+
+
 async function onMessage(env, msg) {
   const chatId = msg.chat.id;
   const kind = env.BOT_KIND || 'saver';
@@ -2430,6 +3029,8 @@ async function onMessage(env, msg) {
   }
   if (!text) {
     if (kind === 'tasbih') return tasbihShow(env, chatId, lang);
+    if (kind === 'translate' && (msg.voice || msg.audio || msg.video_note)) return translateAnswer(env, chatId, user, lang, msg, '');
+    if (kind === 'imagine') return imagineAnswer(env, chatId, user, lang, msg, '');
     return sendText(env, chatId, t(lang).notALink);
   }
   if (kind === 'contact') {
@@ -2489,6 +3090,21 @@ async function onMessage(env, msg) {
   if (kind === 'units') {
     await sendText(env, chatId, unitsAnswer(lang, text));
     return afterAnswer(env, chatId, lang);
+  }  if (kind === 'ai') {
+    await aiAnswer(env, chatId, user, lang, text);
+    return afterAnswer(env, chatId, lang);
+  }
+  if (kind === 'translate') {
+    await translateAnswer(env, chatId, user, lang, msg, text);
+    return afterAnswer(env, chatId, lang);
+  }
+  if (kind === 'price') {
+    await priceAnswer(env, chatId, lang, text);
+    return afterAnswer(env, chatId, lang);
+  }
+  if (kind === 'imagine') {
+    await imagineAnswer(env, chatId, user, lang, msg, text);
+    return afterAnswer(env, chatId, lang);
   }
   if (kind === 'zakhrafa') {
     await zakhrafaAnswer(env, chatId, lang, text);
@@ -2524,8 +3140,14 @@ async function onCommand(env, chatId, user, lang, text) {
         currency: lang === 'en' ? '\n\nSend: 100 USD to EGP' : '\n\nابعت: 100 دولار بالجنيه',
         units: lang === 'en' ? '\n\nSend: 10 km to miles' : '\n\nابعت: 10 كيلو بالميل',
         zakhrafa: lang === 'en' ? '\n\nSend any word and pick a style.' : '\n\nابعت أي كلمة واختار الشكل.',
+        ai: lang === 'en' ? '\n\nJust type your question and I answer it. 20 messages a day.' : '\n\nاكتب سؤالك على طول وأنا أرد. ٢٠ رسالة في اليوم.',
+        translate: lang === 'en' ? '\n\nSend text, a link, or a voice note and I translate it.' : '\n\nابعت نص أو لينك أو رسالة صوتية وأنا أترجمها.',
+        price: lang === 'en' ? '\n\nSend "price", or ask for gold, dollar, or any coin.' : '\n\nابعت «سعر»، أو اسأل عن الدهب أو الدولار أو أي عملة رقمية.',
+        imagine: lang === 'en' ? '\n\nSend a description and I draw it. Send a photo with a caption and I edit it.' : '\n\nابعت وصف وأنا أرسمه. ابعت صورة مع كلام وأنا أعدّلها.',
       }[kind] || '';
       if (kind === 'tasbih') return sendText(env, chatId, S.tbHelp);
+      const own = { ai: S.aiHelp, translate: S.trHelp, price: S.pxHelp, imagine: S.imHelp }[kind];
+      if (own) return sendText(env, chatId, own);
       return sendText(env, chatId, S.help + extra);
     }
     case '/tasbih': return tasbihShow(env, chatId, lang);
@@ -2547,7 +3169,8 @@ async function onCommand(env, chatId, user, lang, text) {
     }
     case '/quota': {
       const c = (user.day === todayUTC()) ? (user.day_count || 0) : 0;
-      return sendText(env, chatId, S.quotaLeft(Math.max(0, USER_DAILY - c)));
+      const cap = { ai: AI_USER_DAILY, translate: TR_USER_DAILY, imagine: IM_USER_DAILY }[kind] || USER_DAILY;
+      return sendText(env, chatId, S.quotaLeft(Math.max(0, cap - c)));
     }
     case '/share': return sendText(env, chatId, S.share, shareKeyboard(env, lang, env.BOT_USERNAME));
     case '/myid': return sendText(env, chatId, `chat_id: ${chatId}\nbot: ${env.BOT_KEY}`);
@@ -3388,25 +4011,38 @@ export default {
       return json({ ok: hook.ok, bot: reg, hook });
     }
 
-    // One-time: fills in a bilingual description for bots that have none. Removed after use.
-    if (p === '/admin/describe') {
-      if (!CLAIM || url.searchParams.get('c') !== CLAIM) return json({ ok: false, error: 'forbidden' }, 403);
-      const list = (await q(env, 'SELECT key, token, kind, lang FROM bots WHERE enabled = 1')).results || [];
-      const out = [];
-      for (const b of list) {
-        const benv = Object.assign({}, env, { BOT_KEY: b.key, BOT_TOKEN: b.token, BOT_KIND: b.kind, BOT_LANG: b.lang });
-        const d = await tg(benv, 'getMyDescription', {});
-        const s = await tg(benv, 'getMyShortDescription', {});
-        const curD = (d.ok && d.result && d.result.description) || '';
-        const curS = (s.ok && s.result && s.result.short_description) || '';
-        const prof = PROFILES[b.key] || null;
-        let setD = false;
-        let setS = false;
-        if (!curD && prof) { const r = await tg(benv, 'setMyDescription', { description: prof[0] }); setD = !!(r && r.ok); }
-        if (!curS && prof) { const r = await tg(benv, 'setMyShortDescription', { short_description: prof[1] }); setS = !!(r && r.ok); }
-        out.push({ key: b.key, hadDesc: !!curD, hadShort: !!curS, setD, setS });
+    // One-time token intake used while wiring new bots: the token never passes
+    // through an agent transcript, only from the browser page to here.
+    if (p === '/intake/token') {
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'content-type', 'content-type': 'application/json' };
+      if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+      const gate = await q1(env, "SELECT v FROM config WHERE bot_key = '_sys' AND k = 'intake_key'");
+      const given = url.searchParams.get('k') || '';
+      if (!gate || !gate.v || given !== gate.v) return new Response(JSON.stringify({ ok: false, error: 'forbidden' }), { status: 403, headers: cors });
+      let body = {};
+      try { body = await request.json(); } catch (e) { body = {}; }
+      const key = String(body.key || '').replace(/[^a-z0-9-]/gi, '').slice(0, 32);
+      const token = String(body.token || '');
+      if (!key || !/^[0-9]{6,12}:[A-Za-z0-9_-]{30,}$/.test(token)) {
+        return new Response(JSON.stringify({ ok: false, error: 'bad input' }), { status: 400, headers: cors });
       }
-      return json({ ok: true, out });
+      const reg = await registerBot(env, { key, token, kind: String(body.kind || 'saver'), lang: String(body.lang || 'ar'), name: String(body.name || key) });
+      const hook = await setHook(env, key, url.origin);
+      const saved = await loadBot(env, key);
+      const benv = botEnv(env, saved);
+      const done = {};
+      if (body.about) done.short = await tg(benv, 'setMyShortDescription', { short_description: String(body.about).slice(0, 120) });
+      if (body.desc) done.desc = await tg(benv, 'setMyDescription', { description: String(body.desc).slice(0, 512) });
+      if (body.cmds) done.cmds = await tg(benv, 'setMyCommands', { commands: body.cmds });
+      return new Response(JSON.stringify({
+        ok: !!hook.ok,
+        bot: reg,
+        hook_ok: hook.ok,
+        hook_desc: hook.description || null,
+        short: done.short ? done.short.ok : null,
+        desc: done.desc ? done.desc.ok : null,
+        cmds: done.cmds ? done.cmds.ok : null,
+      }), { status: 200, headers: cors });
     }
 
     if (p === '/admin/probe') {
