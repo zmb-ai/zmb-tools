@@ -219,6 +219,8 @@ const L = {
     aiErr: 'مقدرتش أرد دلوقتي. جرّب تاني بعد لحظة.',
     aiNoKey: 'الخدمة مش متظبطة دلوقتي. جرّب بعد شوية.',
     aiLeft: (n) => 'فاضل لك ' + n + ' رسائل النهاردة.',
+    aiLinkHead: '📄 ملخص الصفحة',
+    aiLinkFail: 'مقدرتش أفتح اللينك ده. ممكن يكون مقفول أو مش صفحة عادية. جرّب لينك تاني أو ابعت النص نفسه.',
     trAsk: 'ابعت نص أو لينك أو رسالة صوتية وأنا أترجمها، وأقولك اللغة الأصلية كانت إيه.',
     trVoiceFail: 'مقدرتش أسمع الرسالة الصوتية. ابعت النص مكتوب وأنا أترجمه.',
     trLinkFail: 'مقدرتش أقرا اللينك ده، ممكن يكون مقفول أو مش صفحة. ابعت النص نفسه.',
@@ -365,6 +367,8 @@ const L = {
     aiErr: 'Could not answer right now. Try again in a moment.',
     aiNoKey: 'The service is not configured right now. Try again shortly.',
     aiLeft: (n) => n + ' messages left today.',
+    aiLinkHead: '📄 Page summary',
+    aiLinkFail: 'I could not open that link. It may be private or not a normal page. Try another link or send the text itself.',
     trAsk: 'Send text, a link, or a voice note and I translate it and tell you the original language.',
     trVoiceFail: 'I could not hear that voice note. Type the text and I will translate it.',
     trLinkFail: 'I could not read that link, it may be private or not a page. Send the text itself.',
@@ -3147,11 +3151,66 @@ async function aiRemember(env, chatId, role, text) {
   }
 }
 
+// A bare link, or "summarise <link>", is a request to summarise that page.
+function aiLinkTarget(text) {
+  const s = String(text || '');
+  const m = s.match(URL_RE);
+  if (!m) return null;
+  const rest = s.replace(m[0], '').replace(/\s+/g, ' ').trim();
+  if (rest.length > 40) return null;
+  if (rest && !/^(لخص|لخّص|تلخيص|summary|summarize|summarise|ايه ده|إيه ده|what is this)/i.test(rest)) return null;
+  return m[0].replace(/[).,،]+$/, '');
+}
+
+async function aiSummarizeLink(env, chatId, lang, url) {
+  const S = t(lang);
+  await tg(env, 'sendChatAction', { chat_id: chatId, action: 'typing' });
+  let page = '';
+  try {
+    const r = await fetch(url, { headers: { 'user-agent': UA, 'accept-language': 'ar,en;q=0.8' }, redirect: 'follow' });
+    if (!r.ok) throw new Error('http_' + r.status);
+    const ct = r.headers.get('content-type') || '';
+    if (ct.indexOf('text') < 0 && ct.indexOf('json') < 0 && ct.indexOf('xml') < 0) throw new Error('not_text');
+    page = htmlToText(await r.text()).slice(0, 7000);
+    if (page.length < 80) throw new Error('empty_page');
+  } catch (e) {
+    await bump(env, 'ai_link_fail');
+    return sendText(env, chatId, S.aiLinkFail);
+  }
+  const started = Date.now();
+  try {
+    const msgs = [
+      { role: 'system', content: aiSystem(lang) },
+      {
+        role: 'user',
+        content: (lang === 'ar'
+          ? 'لخّص الصفحة دي في ٥ نقط قصيرة، وبعدهم سطر واحد يقول الصفحة بتتكلم عن إيه. من غير مقدمات.\n\n'
+          : 'Summarise this page in five short bullets, then one line saying what the page is about. No preamble.\n\n') + page,
+      },
+    ];
+    let out = null;
+    try {
+      out = await openrouterChat(env, msgs, { maxTokens: 700, route: 'fast' });
+    } catch (e1) {
+      out = await workersAiChat(env, msgs);
+    }
+    await bump(env, 'ai_link_ok');
+    await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
+      env.BOT_KEY, Date.now(), chatId, 'ai', 1, Date.now() - started, 'ok:link');
+    return sendText(env, chatId, S.aiLinkHead + '\n\n' + out.slice(0, 3600));
+  } catch (e) {
+    await bump(env, 'ai_link_fail');
+    return sendText(env, chatId, S.aiErr);
+  }
+}
+
 async function aiAnswer(env, chatId, user, lang, text) {
   const S = t(lang);
   const q = String(text || '').trim();
   if (!q) return sendText(env, chatId, S.aiAsk);
   if (q.length > AI_MAX_CHARS) return sendText(env, chatId, S.aiTooLong(AI_MAX_CHARS));
+  const link = aiLinkTarget(q);
+  if (link) return aiSummarizeLink(env, chatId, lang, link);
   const quota = await takeKindQuota(env, user, 'ai_msg', AI_USER_DAILY, AI_GLOBAL_DAILY);
   if (!quota.ok) {
     await bump(env, 'ai_block');
