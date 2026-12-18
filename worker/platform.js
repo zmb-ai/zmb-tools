@@ -219,6 +219,9 @@ const L = {
     aiErr: 'مقدرتش أرد دلوقتي. جرّب تاني بعد لحظة.',
     aiNoKey: 'الخدمة مش متظبطة دلوقتي. جرّب بعد شوية.',
     aiLeft: (n) => 'فاضل لك ' + n + ' رسائل النهاردة.',
+    aiCut: 'الرد اتقطع في النص. ابعت «كمل» لو محتاج الباقي.',
+    aiLinkHead: '📄 ملخص الصفحة',
+    aiLinkFail: 'مقدرتش أفتح اللينك ده. ممكن يكون مقفول أو مش صفحة عادية. جرّب لينك تاني أو ابعت النص نفسه.',
     trAsk: 'ابعت نص أو لينك أو رسالة صوتية وأنا أترجمها، وأقولك اللغة الأصلية كانت إيه.',
     trVoiceFail: 'مقدرتش أسمع الرسالة الصوتية. ابعت النص مكتوب وأنا أترجمه.',
     trLinkFail: 'مقدرتش أقرا اللينك ده، ممكن يكون مقفول أو مش صفحة. ابعت النص نفسه.',
@@ -239,7 +242,7 @@ const L = {
     imNoCaption: 'ابعت الصورة ومعاها كلام بيقول عايز تعدّل إيه فيها.',
     imTooLong: (n) => 'الوصف طويل أوي. خليه أقل من ' + n + ' حرف.',
     imLeft: (n) => 'فاضل لك ' + n + ' صور النهاردة.',
-    aiHelp: 'إزاي تستخدمني:\n\n١. اكتب سؤالك في أي حاجة وأنا أرد\n٢. الرد بلغة اللي بتكتب بيها: عربي أو إنجليزي\n٣. ٢٠ رسالة في اليوم لكل واحد، مجاني\n\nأوامر: /start /help /lang /quota /share',
+    aiHelp: 'إزاي تستخدمني:\n\n١. اكتب سؤالك في أي حاجة وأنا أرد\n٢. الرد بلغة اللي بتكتب بيها: عربي أو إنجليزي\n٣. ٢٠ رسالة في اليوم لكل واحد، مجاني\n\nأوامر: /start /help /lang /quota /share\n\nوينفع كمان تكتب «ارسم ...» وأنا أرسمهالك (٥ صور في اليوم).',
     trHelp: 'إزاي تستخدمني:\n\n١. ابعت نص وأنا أترجمه\n٢. ابعت لينك صفحة وأنا أترجم محتواها\n٣. ابعت رسالة صوتية وأنا أسمعها وأترجمها\n\nالترجمة بتبقى للعربي لو لغتك عربي، وللإنجليزي لو لغتك إنجليزي، وبتقولك اللغة الأصلية كانت إيه.\n\nأوامر: /start /help /lang /quota /share',
     pxHelp: 'إزاي تستخدمني:\n\nابعت «سعر» وأنا أجبلك الدولار والدهب والعملات الرقمية كلهم.\nأو اسأل عن حاجة واحدة: «الدهب»، «الدولار»، «بيتكوين».\n\nالسعر بيتحدث أول ما تسأل، مش كل ثانية.\n\nأوامر: /start /help /lang /share',
     imHelp: 'إزاي تستخدمني:\n\n١. اكتب وصف الصورة اللي عايزها وأنا أرسمها\n٢. ابعت صورة ومعاها كلام بيقول التعديل وأنا أعدّلها\n٣. ٨ صور في اليوم لكل واحد، مجاني\n\nممنوع أي محتوى +18 أو عنيف.\n\nأوامر: /start /help /lang /quota /share',
@@ -365,6 +368,9 @@ const L = {
     aiErr: 'Could not answer right now. Try again in a moment.',
     aiNoKey: 'The service is not configured right now. Try again shortly.',
     aiLeft: (n) => n + ' messages left today.',
+    aiCut: 'The answer was cut off. Send "continue" if you need the rest.',
+    aiLinkHead: '📄 Page summary',
+    aiLinkFail: 'I could not open that link. It may be private or not a normal page. Try another link or send the text itself.',
     trAsk: 'Send text, a link, or a voice note and I translate it and tell you the original language.',
     trVoiceFail: 'I could not hear that voice note. Type the text and I will translate it.',
     trLinkFail: 'I could not read that link, it may be private or not a page. Send the text itself.',
@@ -385,7 +391,7 @@ const L = {
     imNoCaption: 'Send the photo with a caption saying what to change.',
     imTooLong: (n) => 'That description is too long. Keep it under ' + n + ' characters.',
     imLeft: (n) => n + ' images left today.',
-    aiHelp: 'How I work:\n\n1. Type your question and I answer it\n2. I answer in the language you write in\n3. 20 messages a day per person, free\n\nCommands: /start /help /lang /quota /share',
+    aiHelp: 'How I work:\n\n1. Type your question and I answer it\n2. I answer in the language you write in\n3. 20 messages a day per person, free\n\nCommands: /start /help /lang /quota /share\n\nYou can also write "draw ..." and I draw it (5 images a day).',
     trHelp: 'How I work:\n\n1. Send text and I translate it\n2. Send a page link and I translate its content\n3. Send a voice note and I listen to it and translate it\n\nThe translation goes to Arabic when your language is Arabic, English when it is English, and I tell you what the original language was.\n\nCommands: /start /help /lang /quota /share',
     pxHelp: 'How I work:\n\nSend "price" and I give you the dollar, gold, and crypto board.\nOr ask for one thing: "gold", "dollar", "bitcoin".\n\nPrices refresh when you ask, not every second.\n\nCommands: /start /help /lang /share',
     imHelp: 'How I work:\n\n1. Describe the image and I draw it\n2. Send a photo with a caption and I edit it\n3. 8 images a day per person, free\n\nNo adult or violent content.\n\nCommands: /start /help /lang /quota /share',
@@ -3056,30 +3062,40 @@ async function openrouterChat(env, messages, opts) {
   const key = env.OPENROUTER_API_KEY;
   if (!key) throw new Error('no_key');
   const ctl = new AbortController();
-  const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, o.timeout || 10000);
+  const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, o.timeout || 8000);
   try {
-    const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: 'Bearer ' + key,
-        'HTTP-Referer': 'https://t.me/zmbtools',
-        'X-Title': 'ZMB Tools',
-      },
-      body: JSON.stringify({
-        model: o.model || AI_MODEL,
-        messages,
-        temperature: o.temperature === undefined ? 0.6 : o.temperature,
-        max_tokens: o.maxTokens || 700,
-      }),
-      signal: ctl.signal,
-    });
-    let j = null;
-    try { j = await r.json(); } catch (e) { j = null; }
-    if (!r.ok) throw new Error('http_' + r.status);
-    const txt = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-    if (!txt || !String(txt).trim()) throw new Error('empty');
-    return String(txt).trim();
+    const ladder = o.route === 'strong' ? AI_MODELS_STRONG : AI_MODELS_FAST;
+    const list = o.model ? [o.model] : ladder;
+    let lastErr = null;
+    for (const model of list) {
+      try {
+        const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/json',
+            authorization: 'Bearer ' + key,
+            'HTTP-Referer': 'https://t.me/zmbtools',
+            'X-Title': 'ZMB Tools',
+          },
+          body: JSON.stringify({
+            model,
+            messages,
+            temperature: o.temperature === undefined ? 0.6 : o.temperature,
+            max_tokens: o.maxTokens || 700,
+          }),
+          signal: ctl.signal,
+        });
+        let j = null;
+        try { j = await r.json(); } catch (e) { j = null; }
+        if (!r.ok) { lastErr = new Error('http_' + r.status + ':' + model); continue; }
+        const txt = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+        if (!txt || !String(txt).trim()) { lastErr = new Error('empty:' + model); continue; }
+        return String(txt).trim();
+      } catch (e) {
+        lastErr = e;
+      }
+    }
+    throw lastErr || new Error('or_failed');
   } finally { clearTimeout(timer); }
 }
 
@@ -3095,8 +3111,30 @@ async function workersAiChat(env, messages) {
 }
 
 /* ---------------- kind: ai ---------------- */
-const AI_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
+// Free models, two ladders. A short question goes to the fast one; a long or
+// analytical one starts at the big model. Either way the next model is the
+// fallback, and Workers AI is the last resort.
+const AI_MODELS_FAST = [
+  'nvidia/nemotron-3.5-lightning:free',
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+];
+const AI_MODELS_STRONG = [
+  'nvidia/nemotron-3-ultra-550b-a55b:free',
+  'nvidia/nemotron-3.5-lightning:free',
+];
+const AI_MODEL = AI_MODELS_STRONG[0];
+
+// Routing rule: length plus the words that mean "do some thinking".
+function aiRoute(text) {
+  const s = String(text || '');
+  if (s.length > 400) return 'strong';
+  if (s.length > 150 && /(اشرح|فسّر|فسر|قارن|حلّل|حلل|خطة|خطّه|بالتفصيل|explain|compare|analy[sz]e|plan|step by step|breakdown)/i.test(s)) return 'strong';
+  return 'fast';
+}
 const AI_USER_DAILY = 20;
+// Images cost far more than text, so they get their own smaller daily budget.
+const AI_IMG_USER_DAILY = 5;
+const AI_IMG_GLOBAL_DAILY = 150;
 const AI_GLOBAL_DAILY = 800;
 const AI_MAX_CHARS = 2000;
 
@@ -3107,13 +3145,259 @@ function aiSystem(lang) {
       'ولو كتب بالفصحى ردّ بفصحى بسيطة، ولو كتب بالإنجليزي ردّ بالإنجليزي. ' +
       'جاوب على السؤال في أول سطر، وبعدها التفاصيل لو محتاجة. من غير مقدمات ولا «بالطبع» ولا حشو. ' +
       'استخدم أمثلة قريبة من حياته المصرية لما يفيد. لو السؤال ناقص اسأل سؤال توضيحي واحد بس. ' +
+      'لو مش متأكد من حقيقة أو رقم قول «مش متأكد» بصراحة وما تخترعش. ' +
       'ممنوع أي محتوى +18 أو عنيف أو مخدرات أو قرصنة حسابات؛ لو السؤال فيه كده ارفض في سطر واحد وقترح بديل مفيد.';
   }
   return 'You are a helpful assistant inside Telegram. Talk like a real person, not a chatbot: no openers, no filler. ' +
     'Answer the question in the first line, then the detail if it needs any. Mirror the register the user writes in: ' +
     'casual stays casual, formal stays formal. Use short numbered steps when the answer is a procedure. ' +
     'Ask at most one clarifying question when the request is genuinely ambiguous. ' +
+    'When you are not sure about a fact or a number, say so plainly instead of inventing it. ' +
     'No adult content, violence, drugs, or account-hacking help; refuse that in one line and offer something useful instead.';
+}
+
+const AI_MEM_TURNS = 10;
+
+// Conversation memory lives in D1 (ai_chat). The table may not exist yet on a
+// fresh database, so every call degrades to no memory instead of failing.
+async function aiHistory(env, chatId) {
+  try {
+    const rows = await q(env, 'SELECT role, text FROM ai_chat WHERE bot_key = ? AND chat_id = ? ORDER BY ts DESC LIMIT ?',
+      env.BOT_KEY, chatId, AI_MEM_TURNS);
+    const list = (rows.results || []).slice().reverse();
+    return list.map((r) => ({
+      role: r.role === 'assistant' ? 'assistant' : 'user',
+      content: String(r.text || '').slice(0, 1500),
+    })).filter((m) => m.content);
+  } catch (e) {
+    return [];
+  }
+}
+
+async function aiRemember(env, chatId, role, text) {
+  try {
+    await run(env, 'INSERT INTO ai_chat (bot_key, chat_id, ts, role, text) VALUES (?,?,?,?,?)',
+      env.BOT_KEY, chatId, Date.now(), role, String(text || '').slice(0, 2000));
+    await run(env, 'DELETE FROM ai_chat WHERE bot_key = ? AND chat_id = ? AND ts < ?',
+      env.BOT_KEY, chatId, Date.now() - 3 * 24 * 3600 * 1000);
+  } catch (e) {
+    /* table missing: memory off */
+  }
+}
+
+// A bare link, or "summarise <link>", is a request to summarise that page.
+function aiLinkTarget(text) {
+  const s = String(text || '');
+  const m = s.match(URL_RE);
+  if (!m) return null;
+  const rest = s.replace(m[0], '').replace(/\s+/g, ' ').trim();
+  if (rest.length > 40) return null;
+  if (rest && !/^(لخص|لخّص|تلخيص|summary|summarize|summarise|ايه ده|إيه ده|what is this)/i.test(rest)) return null;
+  return m[0].replace(/[).,،]+$/, '');
+}
+
+async function aiSummarizeLink(env, chatId, lang, url) {
+  const S = t(lang);
+  await tg(env, 'sendChatAction', { chat_id: chatId, action: 'typing' });
+  let page = '';
+  try {
+    const r = await fetch(url, { headers: { 'user-agent': UA, 'accept-language': 'ar,en;q=0.8' }, redirect: 'follow' });
+    if (!r.ok) throw new Error('http_' + r.status);
+    const ct = r.headers.get('content-type') || '';
+    if (ct.indexOf('text') < 0 && ct.indexOf('json') < 0 && ct.indexOf('xml') < 0) throw new Error('not_text');
+    page = htmlToText(await r.text()).slice(0, 7000);
+    if (page.length < 80) throw new Error('empty_page');
+  } catch (e) {
+    await bump(env, 'ai_link_fail');
+    return sendText(env, chatId, S.aiLinkFail);
+  }
+  const started = Date.now();
+  try {
+    const msgs = [
+      { role: 'system', content: aiSystem(lang) },
+      {
+        role: 'user',
+        content: (lang === 'ar'
+          ? 'لخّص الصفحة دي في ٥ نقط قصيرة، وبعدهم سطر واحد يقول الصفحة بتتكلم عن إيه. من غير مقدمات.\n\n'
+          : 'Summarise this page in five short bullets, then one line saying what the page is about. No preamble.\n\n') + page,
+      },
+    ];
+    let out = null;
+    try {
+      out = await openrouterChat(env, msgs, { maxTokens: 700, route: 'fast' });
+    } catch (e1) {
+      out = await workersAiChat(env, msgs);
+    }
+    await bump(env, 'ai_link_ok');
+    await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
+      env.BOT_KEY, Date.now(), chatId, 'ai', 1, Date.now() - started, 'ok:link');
+    return sendText(env, chatId, S.aiLinkHead + '\n\n' + out.slice(0, 3600));
+  } catch (e) {
+    await bump(env, 'ai_link_fail');
+    return sendText(env, chatId, S.aiErr);
+  }
+}
+
+const AI_DRAW_AR = /^(ارسم|ارسملي|ارسم لي|ارسملى|صورلي|صور لي|صوّرلي|اعمل(ي)? صور(ة|ه)|اعمل(ي)? لي صور(ة|ه)|عايز صور(ة|ه)|عاوز صور(ة|ه))/;
+const AI_DRAW_EN = /^(draw|generate an image|create an image|make an image|paint|render an image|image of)\b/i;
+
+// Only an explicit drawing request becomes an image; a question that merely
+// mentions a picture still gets a text answer.
+function aiImageIntent(text) {
+  const s = String(text || '').trim();
+  if (!s || s.length < 6) return null;
+  let p = null;
+  if (AI_DRAW_AR.test(s)) p = s.replace(AI_DRAW_AR, '');
+  else if (AI_DRAW_EN.test(s)) p = s.replace(AI_DRAW_EN, '');
+  if (p === null) return null;
+  p = p.replace(/^[\s:،,.:\-–]+/, '').replace(/\s+/g, ' ').trim();
+  if (p.length < 3) return null;
+  return p.slice(0, IM_MAX_PROMPT);
+}
+
+async function aiImageAnswer(env, chatId, user, lang, prompt) {
+  const S = t(lang);
+  if (imBlocked(prompt)) {
+    await bump(env, 'ai_img_blocked');
+    return sendText(env, chatId, S.imBlocked);
+  }
+  const day = todayUTC();
+  const key = 'ai_img_u' + chatId;
+  const rows = await q(env, 'SELECT metric, n FROM counters WHERE bot_key = ? AND day = ?', env.BOT_KEY, day);
+  let mine = 0;
+  let total = 0;
+  for (const r of (rows.results || [])) {
+    if (r.metric === key) mine = r.n;
+    if (String(r.metric).indexOf('ai_img_u') === 0) total += r.n;
+  }
+  if (total >= AI_IMG_GLOBAL_DAILY) {
+    await bump(env, 'ai_img_block');
+    return sendText(env, chatId, S.aiBusyQuota);
+  }
+  if (mine >= AI_IMG_USER_DAILY) {
+    await bump(env, 'ai_img_block');
+    return sendText(env, chatId, S.imQuota(AI_IMG_USER_DAILY));
+  }
+  await bump(env, key);
+  await sendText(env, chatId, S.imWorking);
+  await tg(env, 'sendChatAction', { chat_id: chatId, action: 'upload_photo' });
+  const started = Date.now();
+  try {
+    let img = null;
+    let via = 'workers-ai';
+    try {
+      if (!env.AI) throw new Error('no_ai');
+      const out = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', { prompt, steps: 6 });
+      if (!out || typeof out.image !== 'string' || out.image.length < 1000) throw new Error('wai_no_image');
+      img = { bytes: b64Bytes(out.image), type: 'image/jpeg' };
+    } catch (e) {
+      via = 'pollinations';
+      const seed = Math.floor(Math.random() * 1000000);
+      img = await fetchImageBytes(pollinationsUrl(prompt, seed), 45000);
+    }
+    const sent = await sendPhotoBytes(env, chatId, img, prompt.slice(0, 200));
+    if (!sent || !sent.ok) throw new Error('send_failed');
+    await bump(env, 'ai_img_ok');
+    await bump(env, 'ai_img_via_' + via);
+    await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
+      env.BOT_KEY, Date.now(), chatId, 'ai', 1, Date.now() - started, 'ok:img:' + via);
+    const left = AI_IMG_USER_DAILY - (mine + 1);
+    if (left <= 1) await sendText(env, chatId, S.imLeft(Math.max(0, left)));
+    return sent;
+  } catch (e) {
+    await bump(env, 'ai_img_fail');
+    await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
+      env.BOT_KEY, Date.now(), chatId, 'ai', 0, Date.now() - started, 'fail:img:' + techReason(e));
+    return sendText(env, chatId, S.imFail);
+  }
+}
+
+/* Streaming: one message, edited as the answer arrives. */
+async function tgSend(env, chatId, text) {
+  const r = await tg(env, 'sendMessage', { chat_id: chatId, text: text, disable_web_page_preview: true });
+  return (r && r.ok && r.result && r.result.message_id) ? r.result.message_id : null;
+}
+
+async function tgEdit(env, chatId, messageId, text) {
+  if (!messageId) return false;
+  try {
+    const r = await tg(env, 'editMessageText', {
+      chat_id: chatId, message_id: messageId, text: text, disable_web_page_preview: true,
+    });
+    return !!(r && r.ok);
+  } catch (e) {
+    return false;
+  }
+}
+
+// Reads OpenRouter's SSE stream and hands the growing text to onChunk.
+// Throws when nothing usable arrives, so the caller can fall back.
+async function openrouterStream(env, messages, opts, onChunk) {
+  const o = opts || {};
+  const key = env.OPENROUTER_API_KEY;
+  if (!key) throw new Error('no_key');
+  const ctl = new AbortController();
+  const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, o.timeout || 30000);
+  try {
+    const ladder = o.route === 'strong' ? AI_MODELS_STRONG : AI_MODELS_FAST;
+    const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer ' + key,
+        'HTTP-Referer': 'https://t.me/zmbtools',
+        'X-Title': 'ZMB Tools',
+      },
+      body: JSON.stringify({
+        model: (o.model || ladder[0]),
+        messages,
+        temperature: o.temperature === undefined ? 0.6 : o.temperature,
+        max_tokens: o.maxTokens || 700,
+        stream: true,
+      }),
+      signal: ctl.signal,
+    });
+    if (!r.ok || !r.body) throw new Error('http_' + r.status);
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    let full = '';
+    for (;;) {
+      const step = await reader.read();
+      if (step.done) break;
+      buf += dec.decode(step.value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (line.indexOf('data:') !== 0) continue;
+        const data = line.slice(5).trim();
+        if (!data || data === '[DONE]') continue;
+        try {
+          const j = JSON.parse(data);
+          const d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+          if (d) full += d;
+        } catch (e) { /* a chunk split across reads */ }
+      }
+      if (full) await onChunk(full);
+    }
+    if (!full.trim()) throw new Error('empty');
+    return full.trim();
+  } finally { clearTimeout(timer); }
+}
+
+// Telegram shows plain text, so markdown left in an answer turns into stray
+// asterisks and hashes. This flattens it into clean lines.
+function tgFormat(text) {
+  let s = String(text || '');
+  s = s.replace(/```[a-zA-Z]*\n?/g, '').replace(/`([^`]+)`/g, '$1');
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)]+)\)/g, '$1: $2');
+  s = s.replace(/^#{1,6}\s*/gm, '');
+  s = s.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/__([^_]+)__/g, '$1');
+  s = s.replace(/(^|\s)\*([^*\n]+)\*/g, '$1$2');
+  s = s.replace(/^\s*[-*+]\s+/gm, '• ');
+  s = s.replace(/\n{3,}/g, '\n\n');
+  return s.trim();
 }
 
 async function aiAnswer(env, chatId, user, lang, text) {
@@ -3121,6 +3405,10 @@ async function aiAnswer(env, chatId, user, lang, text) {
   const q = String(text || '').trim();
   if (!q) return sendText(env, chatId, S.aiAsk);
   if (q.length > AI_MAX_CHARS) return sendText(env, chatId, S.aiTooLong(AI_MAX_CHARS));
+  const draw = aiImageIntent(q);
+  if (draw) return aiImageAnswer(env, chatId, user, lang, draw);
+  const link = aiLinkTarget(q);
+  if (link) return aiSummarizeLink(env, chatId, lang, link);
   const quota = await takeKindQuota(env, user, 'ai_msg', AI_USER_DAILY, AI_GLOBAL_DAILY);
   if (!quota.ok) {
     await bump(env, 'ai_block');
@@ -3128,26 +3416,56 @@ async function aiAnswer(env, chatId, user, lang, text) {
   }
   await tg(env, 'sendChatAction', { chat_id: chatId, action: 'typing' });
   const started = Date.now();
+  let msgs = null;
   try {
-    const msgs = [
-      { role: 'system', content: aiSystem(lang) },
-      { role: 'user', content: q },
-    ];
+    msgs = [{ role: 'system', content: aiSystem(lang) }]
+      .concat(await aiHistory(env, chatId))
+      .concat([{ role: 'user', content: q }]);
     let out = null;
+    let msgId = null;
+    let partial = '';
+    let cut = false;
+    let lastAt = 0;
     try {
-      out = await openrouterChat(env, msgs, { maxTokens: 800 });
+      out = await openrouterStream(env, msgs, { maxTokens: 800, route: aiRoute(q) }, async (part) => {
+        partial = part;
+        const now = Date.now();
+        if (now - lastAt < 1300) return;
+        lastAt = now;
+        const view = part.slice(0, 3700);
+        if (!msgId) msgId = await tgSend(env, chatId, view + ' …');
+        else await tgEdit(env, chatId, msgId, view + ' …');
+      });
     } catch (e1) {
-      out = await workersAiChat(env, msgs);
+      if (partial) {
+        out = partial;
+        cut = true;
+      } else {
+        out = await openrouterChat(env, msgs, { maxTokens: 800, route: aiRoute(q) });
+      }
     }
     await bump(env, 'ai_ans');
+    await aiRemember(env, chatId, 'user', q);
+    await aiRemember(env, chatId, 'assistant', out);
     await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
       env.BOT_KEY, Date.now(), chatId, 'ai', 1, Date.now() - started, 'ok:ai');
     const tail = quota.left <= 3 ? '\n\n' + S.aiLeft(quota.left) : '';
-    return sendText(env, chatId, out.slice(0, 3800) + tail);
+    const body = tgFormat(out).slice(0, 3800) + (cut ? '\n\n' + S.aiCut : '') + tail;
+    if (msgId) { await tgEdit(env, chatId, msgId, body); return true; }
+    return sendText(env, chatId, body);
   } catch (e) {
     await bump(env, 'ai_fail');
     await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
       env.BOT_KEY, Date.now(), chatId, 'ai', 0, Date.now() - started, 'fail:' + techReason(e));
+    // One more try on the small local model before apologising.
+    let second = null;
+    try { if (msgs) second = await workersAiChat(env, msgs); } catch (e2) { second = null; }
+    if (second) {
+      const tail2 = quota.left <= 3 ? '\n\n' + S.aiLeft(quota.left) : '';
+      const body2 = tgFormat(second).slice(0, 3800) + tail2;
+      if (msgId) { await tgEdit(env, chatId, msgId, body2); return true; }
+      return sendText(env, chatId, body2);
+    }
     return sendText(env, chatId, /no_key/.test(String(e && e.message)) ? S.aiNoKey : S.aiErr);
   }
 }
