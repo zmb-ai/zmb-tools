@@ -241,7 +241,7 @@ const L = {
     imNoCaption: 'ابعت الصورة ومعاها كلام بيقول عايز تعدّل إيه فيها.',
     imTooLong: (n) => 'الوصف طويل أوي. خليه أقل من ' + n + ' حرف.',
     imLeft: (n) => 'فاضل لك ' + n + ' صور النهاردة.',
-    aiHelp: 'إزاي تستخدمني:\n\n١. اكتب سؤالك في أي حاجة وأنا أرد\n٢. الرد بلغة اللي بتكتب بيها: عربي أو إنجليزي\n٣. ٢٠ رسالة في اليوم لكل واحد، مجاني\n\nأوامر: /start /help /lang /quota /share',
+    aiHelp: 'إزاي تستخدمني:\n\n١. اكتب سؤالك في أي حاجة وأنا أرد\n٢. الرد بلغة اللي بتكتب بيها: عربي أو إنجليزي\n٣. ٢٠ رسالة في اليوم لكل واحد، مجاني\n\nأوامر: /start /help /lang /quota /share\n\nوينفع كمان تكتب «ارسم ...» وأنا أرسمهالك (٥ صور في اليوم).',
     trHelp: 'إزاي تستخدمني:\n\n١. ابعت نص وأنا أترجمه\n٢. ابعت لينك صفحة وأنا أترجم محتواها\n٣. ابعت رسالة صوتية وأنا أسمعها وأترجمها\n\nالترجمة بتبقى للعربي لو لغتك عربي، وللإنجليزي لو لغتك إنجليزي، وبتقولك اللغة الأصلية كانت إيه.\n\nأوامر: /start /help /lang /quota /share',
     pxHelp: 'إزاي تستخدمني:\n\nابعت «سعر» وأنا أجبلك الدولار والدهب والعملات الرقمية كلهم.\nأو اسأل عن حاجة واحدة: «الدهب»، «الدولار»، «بيتكوين».\n\nالسعر بيتحدث أول ما تسأل، مش كل ثانية.\n\nأوامر: /start /help /lang /share',
     imHelp: 'إزاي تستخدمني:\n\n١. اكتب وصف الصورة اللي عايزها وأنا أرسمها\n٢. ابعت صورة ومعاها كلام بيقول التعديل وأنا أعدّلها\n٣. ٨ صور في اليوم لكل واحد، مجاني\n\nممنوع أي محتوى +18 أو عنيف.\n\nأوامر: /start /help /lang /quota /share',
@@ -389,7 +389,7 @@ const L = {
     imNoCaption: 'Send the photo with a caption saying what to change.',
     imTooLong: (n) => 'That description is too long. Keep it under ' + n + ' characters.',
     imLeft: (n) => n + ' images left today.',
-    aiHelp: 'How I work:\n\n1. Type your question and I answer it\n2. I answer in the language you write in\n3. 20 messages a day per person, free\n\nCommands: /start /help /lang /quota /share',
+    aiHelp: 'How I work:\n\n1. Type your question and I answer it\n2. I answer in the language you write in\n3. 20 messages a day per person, free\n\nCommands: /start /help /lang /quota /share\n\nYou can also write "draw ..." and I draw it (5 images a day).',
     trHelp: 'How I work:\n\n1. Send text and I translate it\n2. Send a page link and I translate its content\n3. Send a voice note and I listen to it and translate it\n\nThe translation goes to Arabic when your language is Arabic, English when it is English, and I tell you what the original language was.\n\nCommands: /start /help /lang /quota /share',
     pxHelp: 'How I work:\n\nSend "price" and I give you the dollar, gold, and crypto board.\nOr ask for one thing: "gold", "dollar", "bitcoin".\n\nPrices refresh when you ask, not every second.\n\nCommands: /start /help /lang /share',
     imHelp: 'How I work:\n\n1. Describe the image and I draw it\n2. Send a photo with a caption and I edit it\n3. 8 images a day per person, free\n\nNo adult or violent content.\n\nCommands: /start /help /lang /quota /share',
@@ -3130,6 +3130,9 @@ function aiRoute(text) {
   return 'fast';
 }
 const AI_USER_DAILY = 20;
+// Images cost far more than text, so they get their own smaller daily budget.
+const AI_IMG_USER_DAILY = 5;
+const AI_IMG_GLOBAL_DAILY = 150;
 const AI_GLOBAL_DAILY = 800;
 const AI_MAX_CHARS = 2000;
 
@@ -3233,11 +3236,87 @@ async function aiSummarizeLink(env, chatId, lang, url) {
   }
 }
 
+const AI_DRAW_AR = /^(ارسم|ارسملي|ارسم لي|ارسملى|صورلي|صور لي|صوّرلي|اعمل(ي)? صور(ة|ه)|اعمل(ي)? لي صور(ة|ه)|عايز صور(ة|ه)|عاوز صور(ة|ه))/;
+const AI_DRAW_EN = /^(draw|generate an image|create an image|make an image|paint|render an image|image of)\b/i;
+
+// Only an explicit drawing request becomes an image; a question that merely
+// mentions a picture still gets a text answer.
+function aiImageIntent(text) {
+  const s = String(text || '').trim();
+  if (!s || s.length < 6) return null;
+  let p = null;
+  if (AI_DRAW_AR.test(s)) p = s.replace(AI_DRAW_AR, '');
+  else if (AI_DRAW_EN.test(s)) p = s.replace(AI_DRAW_EN, '');
+  if (p === null) return null;
+  p = p.replace(/^[\s:،,.:\-–]+/, '').replace(/\s+/g, ' ').trim();
+  if (p.length < 3) return null;
+  return p.slice(0, IM_MAX_PROMPT);
+}
+
+async function aiImageAnswer(env, chatId, user, lang, prompt) {
+  const S = t(lang);
+  if (imBlocked(prompt)) {
+    await bump(env, 'ai_img_blocked');
+    return sendText(env, chatId, S.imBlocked);
+  }
+  const day = todayUTC();
+  const key = 'ai_img_u' + chatId;
+  const rows = await q(env, 'SELECT metric, n FROM counters WHERE bot_key = ? AND day = ?', env.BOT_KEY, day);
+  let mine = 0;
+  let total = 0;
+  for (const r of (rows.results || [])) {
+    if (r.metric === key) mine = r.n;
+    if (String(r.metric).indexOf('ai_img_u') === 0) total += r.n;
+  }
+  if (total >= AI_IMG_GLOBAL_DAILY) {
+    await bump(env, 'ai_img_block');
+    return sendText(env, chatId, S.aiBusyQuota);
+  }
+  if (mine >= AI_IMG_USER_DAILY) {
+    await bump(env, 'ai_img_block');
+    return sendText(env, chatId, S.imQuota(AI_IMG_USER_DAILY));
+  }
+  await bump(env, key);
+  await sendText(env, chatId, S.imWorking);
+  await tg(env, 'sendChatAction', { chat_id: chatId, action: 'upload_photo' });
+  const started = Date.now();
+  try {
+    let img = null;
+    let via = 'workers-ai';
+    try {
+      if (!env.AI) throw new Error('no_ai');
+      const out = await env.AI.run('@cf/black-forest-labs/flux-1-schnell', { prompt, steps: 6 });
+      if (!out || typeof out.image !== 'string' || out.image.length < 1000) throw new Error('wai_no_image');
+      img = { bytes: b64Bytes(out.image), type: 'image/jpeg' };
+    } catch (e) {
+      via = 'pollinations';
+      const seed = Math.floor(Math.random() * 1000000);
+      img = await fetchImageBytes(pollinationsUrl(prompt, seed), 45000);
+    }
+    const sent = await sendPhotoBytes(env, chatId, img, prompt.slice(0, 200));
+    if (!sent || !sent.ok) throw new Error('send_failed');
+    await bump(env, 'ai_img_ok');
+    await bump(env, 'ai_img_via_' + via);
+    await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
+      env.BOT_KEY, Date.now(), chatId, 'ai', 1, Date.now() - started, 'ok:img:' + via);
+    const left = AI_IMG_USER_DAILY - (mine + 1);
+    if (left <= 1) await sendText(env, chatId, S.imLeft(Math.max(0, left)));
+    return sent;
+  } catch (e) {
+    await bump(env, 'ai_img_fail');
+    await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
+      env.BOT_KEY, Date.now(), chatId, 'ai', 0, Date.now() - started, 'fail:img:' + techReason(e));
+    return sendText(env, chatId, S.imFail);
+  }
+}
+
 async function aiAnswer(env, chatId, user, lang, text) {
   const S = t(lang);
   const q = String(text || '').trim();
   if (!q) return sendText(env, chatId, S.aiAsk);
   if (q.length > AI_MAX_CHARS) return sendText(env, chatId, S.aiTooLong(AI_MAX_CHARS));
+  const draw = aiImageIntent(q);
+  if (draw) return aiImageAnswer(env, chatId, user, lang, draw);
   const link = aiLinkTarget(q);
   if (link) return aiSummarizeLink(env, chatId, lang, link);
   const quota = await takeKindQuota(env, user, 'ai_msg', AI_USER_DAILY, AI_GLOBAL_DAILY);
