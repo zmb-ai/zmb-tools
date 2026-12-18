@@ -3310,6 +3310,80 @@ async function aiImageAnswer(env, chatId, user, lang, prompt) {
   }
 }
 
+/* Streaming: one message, edited as the answer arrives. */
+async function tgSend(env, chatId, text) {
+  const r = await tg(env, 'sendMessage', { chat_id: chatId, text: text, disable_web_page_preview: true });
+  return (r && r.ok && r.result && r.result.message_id) ? r.result.message_id : null;
+}
+
+async function tgEdit(env, chatId, messageId, text) {
+  if (!messageId) return false;
+  try {
+    const r = await tg(env, 'editMessageText', {
+      chat_id: chatId, message_id: messageId, text: text, disable_web_page_preview: true,
+    });
+    return !!(r && r.ok);
+  } catch (e) {
+    return false;
+  }
+}
+
+// Reads OpenRouter's SSE stream and hands the growing text to onChunk.
+// Throws when nothing usable arrives, so the caller can fall back.
+async function openrouterStream(env, messages, opts, onChunk) {
+  const o = opts || {};
+  const key = env.OPENROUTER_API_KEY;
+  if (!key) throw new Error('no_key');
+  const ctl = new AbortController();
+  const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, o.timeout || 30000);
+  try {
+    const ladder = o.route === 'strong' ? AI_MODELS_STRONG : AI_MODELS_FAST;
+    const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer ' + key,
+        'HTTP-Referer': 'https://t.me/zmbtools',
+        'X-Title': 'ZMB Tools',
+      },
+      body: JSON.stringify({
+        model: (o.model || ladder[0]),
+        messages,
+        temperature: o.temperature === undefined ? 0.6 : o.temperature,
+        max_tokens: o.maxTokens || 700,
+        stream: true,
+      }),
+      signal: ctl.signal,
+    });
+    if (!r.ok || !r.body) throw new Error('http_' + r.status);
+    const reader = r.body.getReader();
+    const dec = new TextDecoder();
+    let buf = '';
+    let full = '';
+    for (;;) {
+      const step = await reader.read();
+      if (step.done) break;
+      buf += dec.decode(step.value, { stream: true });
+      let nl;
+      while ((nl = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, nl).trim();
+        buf = buf.slice(nl + 1);
+        if (line.indexOf('data:') !== 0) continue;
+        const data = line.slice(5).trim();
+        if (!data || data === '[DONE]') continue;
+        try {
+          const j = JSON.parse(data);
+          const d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+          if (d) full += d;
+        } catch (e) { /* a chunk split across reads */ }
+      }
+      if (full) await onChunk(full);
+    }
+    if (!full.trim()) throw new Error('empty');
+    return full.trim();
+  } finally { clearTimeout(timer); }
+}
+
 async function aiAnswer(env, chatId, user, lang, text) {
   const S = t(lang);
   const q = String(text || '').trim();
@@ -3331,10 +3405,27 @@ async function aiAnswer(env, chatId, user, lang, text) {
       .concat(await aiHistory(env, chatId))
       .concat([{ role: 'user', content: q }]);
     let out = null;
+    let msgId = null;
+    let partial = '';
+    let cut = false;
+    let lastAt = 0;
     try {
-      out = await openrouterChat(env, msgs, { maxTokens: 800, route: aiRoute(q) });
+      out = await openrouterStream(env, msgs, { maxTokens: 800, route: aiRoute(q) }, async (part) => {
+        partial = part;
+        const now = Date.now();
+        if (now - lastAt < 1300) return;
+        lastAt = now;
+        const view = part.slice(0, 3700);
+        if (!msgId) msgId = await tgSend(env, chatId, view + ' …');
+        else await tgEdit(env, chatId, msgId, view + ' …');
+      });
     } catch (e1) {
-      out = await workersAiChat(env, msgs);
+      if (partial) {
+        out = partial;
+        cut = true;
+      } else {
+        out = await openrouterChat(env, msgs, { maxTokens: 800, route: aiRoute(q) });
+      }
     }
     await bump(env, 'ai_ans');
     await aiRemember(env, chatId, 'user', q);
@@ -3342,7 +3433,9 @@ async function aiAnswer(env, chatId, user, lang, text) {
     await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
       env.BOT_KEY, Date.now(), chatId, 'ai', 1, Date.now() - started, 'ok:ai');
     const tail = quota.left <= 3 ? '\n\n' + S.aiLeft(quota.left) : '';
-    return sendText(env, chatId, out.slice(0, 3800) + tail);
+    const body = out.slice(0, 3800) + tail;
+    if (msgId) { await tgEdit(env, chatId, msgId, body); return true; }
+    return sendText(env, chatId, body);
   } catch (e) {
     await bump(env, 'ai_fail');
     await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
