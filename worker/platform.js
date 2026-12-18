@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.26';
+const VERSION = '1.0.27';
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
 const GLOBAL_DAILY = 3500;
@@ -1739,6 +1739,7 @@ async function tasbihShow(env, chatId, lang) {
 /* ---------------- per-kind start copy ---------------- */
 const KIND_WELCOME = {
   ar: {
+    support: () => sup('ar').welcome(),
     saver: (f) => `ابعتلي لينك فيديو من تيك توك أو إكس وأنا أرجّعهولك هنا من غير علامة مائية.\n\nلو الطريق المباشر فشل، التنزيل بيمر على خدمة تحويل عامة بتاخد لينك الفيديو بس.`,
     azkar: (f) => `أذكار الصباح والمساء والنوم، كارت كارت، عشان تقراها بتركيز.`,
     currency: (f) => `ابعت أي تحويل وأنا أحسبه على طول، بأسعار محدّثة يومياً.`,
@@ -1770,6 +1771,7 @@ const KIND_WELCOME = {
     zakhrafa: (f) => `你好${f ? ' ' + f : ''} 👋\n\n发一个词或一句话，我用多种花样样式回给你；挑一个，随便复制到哪里。\n\n免费。`,
   },
   en: {
+    support: () => sup('en').welcome(),
     saver: (f) => `Send me a TikTok or X video link and I'll send the file back here, no watermark.\n\nIf the direct route fails, the download goes through a public resolver that only gets the video link.`,
     azkar: (f) => `Morning, evening and sleep remembrances, one card at a time.`,
     currency: (f) => `Send any conversion and I'll do the math, daily rates.`,
@@ -2434,6 +2436,8 @@ async function onMessage(env, msg) {
   }
   if (text.startsWith('/')) return onCommand(env, chatId, user, lang, text);
 
+  if (kind === 'support') return supportDm(env, chatId, user, lang, text);
+
   if (kind === 'saver') {
     const found = detect(text);
     if (!found) return sendText(env, chatId, t(lang).notALink);
@@ -2709,8 +2713,526 @@ async function onCallback(env, cq) {
   return null;
 }
 
+/* ---------------- group support bot (kind: 'support') ---------------- */
+// Watches the groups it is admin in and reports to the person who added it:
+// every join (and who caused it), forced adds, the bot being moved or removed,
+// and a daily summary. Everything goes to the admin in private.
+
+const SUP = {
+  ar: {
+    welcome: () => `أهلاً 👋
+
+أنا بوت دعم الجروبات.
+
+ضيّفني في جروبك وخلّيني أدمن، وأنا هبعتلك هنا في الخاص:
+• 🔔 تنبيه فوري كل ما عضو جديد يدخل: مين ضافه، بياناته، وبيانات الجروب وصلاحياتي
+• ⚠️ تنبيه لو حد ضاف عضو بالإجبار
+• 🔁 تنبيه لو حد ضيّفني في جروب تاني أو شالني من جروب
+• 📅 ملخص يومي بكل اللي حصل
+
+أوامر: /stats /groups /lang`,
+    help: `ابعت /stats للأرقام، و/groups لقائمة الجروبات اللي أنا فيها.`,
+    stats: (d) => `📊 الأرقام عندي لحد دلوقتي:
+
+👥 مستخدمين شفتهم: ${d.users}
+💬 محادثات: ${d.chats}
+📌 جروبات: ${d.groups}
+
+آخر ٢٤ ساعة: ${d.joins} داخل، ${d.lefts} خارج، ${d.forced} إضافة بالإجبار.`,
+    groups: (list) => list.length
+      ? `📌 الجروبات اللي أنا فيها:\n\n${list.join('\n')}`
+      : 'أنا مش في أي جروب لسه. ضيّفني في جروب وخلّيني أدمن.',
+    groupLine: (g) => `• ${g.title} — ${g.chat_id} — ${g.members} عضو`,
+    added: (d) => `✅ ضيّفتني في جروب جديد
+
+📌 معلومات المجموعة:
+• الاسم: ${d.title}
+• الآيدي: ${d.chat_id}
+• المعرف: ${d.username}
+• الأعضاء: ${d.members}
+• صلاحياتي: ${d.perms}
+
+👤 اللي ضافني: ${d.actor}
+
+من دلوقتي أي عضو جديد يدخل، هبعتلك هنا على طول.`,
+    moved: (d) => `🔁 اتحطيت في جروب تاني
+
+📌 معلومات المجموعة:
+• الاسم: ${d.title}
+• الآيدي: ${d.chat_id}
+• المعرف: ${d.username}
+• الأعضاء: ${d.members}
+• صلاحياتي: ${d.perms}
+
+👤 اللي ضافني: ${d.actor}`,
+    removed: (d) => `⚠️ شالوني من جروب
+
+📌 ${d.title} — ${d.chat_id}
+
+من دلوقتي مش هبعتلك تنبيهات من الجروب ده.`,
+    joined: (d) => `🆕 عضو جديد دخل الجروب
+
+📌 معلومات المجموعة:
+• الاسم: ${d.title}
+• الآيدي: ${d.chat_id}
+• الأعضاء: ${d.members}
+
+👤 العضو الجديد:
+• الاسم: ${d.name}
+• المعرف: ${d.username}
+• الآيدي: ${d.id}
+• اللغة: ${d.lang}
+
+➕ اللي ضافه: ${d.actor}`,
+    joinedSelf: (d) => `🚪 عضو دخل بنفسه
+
+📌 معلومات المجموعة:
+• الاسم: ${d.title}
+• الآيدي: ${d.chat_id}
+• الأعضاء: ${d.members}
+
+👤 العضو:
+• الاسم: ${d.name}
+• المعرف: ${d.username}
+• الآيدي: ${d.id}
+• اللغة: ${d.lang}`,
+    forced: (d) => `⚠️ عضو اتحط بالإجبار
+
+📌 معلومات المجموعة:
+• الاسم: ${d.title}
+• الآيدي: ${d.chat_id}
+• الأعضاء: ${d.members}
+
+👤 العضو:
+• الاسم: ${d.name}
+• المعرف: ${d.username}
+• الآيدي: ${d.id}
+• اللغة: ${d.lang}
+
+➕ اللي ضافه: ${d.actor}
+❗️ العضو ما دخلش بنفسه — حد ضافه من غير موافقته.`,
+    left: (d) => `🚪 عضو خرج من الجروب
+
+📌 ${d.title} — ${d.chat_id}
+👤 ${d.name} — ${d.id}
+👥 الأعضاء دلوقتي: ${d.members}`,
+    needDm: (u) => `تم ✅ هبعتلك التنبيهات في الخاص، بس لازم تشغّلني هناك الأول: @${u}`,
+    needAdmin: (u) => `خلّيني أدمن عشان أقدر أشوف مين بيضيف مين: @${u}`,
+    summary: (d) => `📅 ملخص يوم ${d.date}
+
+📌 جروبات: ${d.groups}
+🆕 أعضاء جداد: ${d.joins}
+⚠️ إضافة بالإجبار: ${d.forced}
+🚪 خرجوا: ${d.lefts}
+👥 مستخدمين شفتهم: ${d.users}
+💬 محادثات: ${d.chats}
+
+${d.perGroup}`,
+    dm: 'لا يوجد',
+    plainMember: 'عضو عادي (مش أدمن)',
+    lang: 'اللغة',
+  },
+  en: {
+    welcome: () => `Hi 👋
+
+I'm the group support bot.
+
+Add me to your group and make me an admin, and I'll message you here privately:
+• 🔔 an instant alert on every new member: who added them, their details, the group's details and my permissions
+• ⚠️ an alert when someone force-adds a member
+• 🔁 an alert when someone moves me to another group or removes me
+• 📅 a daily summary of everything that happened
+
+Commands: /stats /groups /lang`,
+    help: `Send /stats for the numbers, /groups for the list of groups I'm in.`,
+    stats: (d) => `📊 The numbers so far:
+
+👥 users I've seen: ${d.users}
+💬 chats: ${d.chats}
+📌 groups: ${d.groups}
+
+Last 24h: ${d.joins} joined, ${d.lefts} left, ${d.forced} forced adds.`,
+    groups: (list) => list.length
+      ? `📌 Groups I'm in:\n\n${list.join('\n')}`
+      : "I'm not in any group yet. Add me to a group and make me an admin.",
+    groupLine: (g) => `• ${g.title} — ${g.chat_id} — ${g.members} members`,
+    added: (d) => `✅ You added me to a new group
+
+📌 Group details:
+• Name: ${d.title}
+• ID: ${d.chat_id}
+• Username: ${d.username}
+• Members: ${d.members}
+• My permissions: ${d.perms}
+
+👤 Added by: ${d.actor}
+
+From now on I'll message you here on every new member.`,
+    moved: (d) => `🔁 I was added to another group
+
+📌 Group details:
+• Name: ${d.title}
+• ID: ${d.chat_id}
+• Username: ${d.username}
+• Members: ${d.members}
+• My permissions: ${d.perms}
+
+👤 Added by: ${d.actor}`,
+    removed: (d) => `⚠️ I was removed from a group
+
+📌 ${d.title} — ${d.chat_id}
+
+I won't send you alerts from that group any more.`,
+    joined: (d) => `🆕 A new member joined
+
+📌 Group details:
+• Name: ${d.title}
+• ID: ${d.chat_id}
+• Members: ${d.members}
+
+👤 New member:
+• Name: ${d.name}
+• Username: ${d.username}
+• ID: ${d.id}
+• Language: ${d.lang}
+
+➕ Added by: ${d.actor}`,
+    joinedSelf: (d) => `🚪 A member joined on their own
+
+📌 Group details:
+• Name: ${d.title}
+• ID: ${d.chat_id}
+• Members: ${d.members}
+
+👤 Member:
+• Name: ${d.name}
+• Username: ${d.username}
+• ID: ${d.id}
+• Language: ${d.lang}`,
+    forced: (d) => `⚠️ A member was force-added
+
+📌 Group details:
+• Name: ${d.title}
+• ID: ${d.chat_id}
+• Members: ${d.members}
+
+👤 Member:
+• Name: ${d.name}
+• Username: ${d.username}
+• ID: ${d.id}
+• Language: ${d.lang}
+
+➕ Added by: ${d.actor}
+❗️ They didn't join by themselves — someone added them without asking.`,
+    left: (d) => `🚪 A member left the group
+
+📌 ${d.title} — ${d.chat_id}
+👤 ${d.name} — ${d.id}
+👥 Members now: ${d.members}`,
+    needDm: (u) => `Done ✅ I'll send the alerts privately, but I need you to start me there first: @${u}`,
+    needAdmin: (u) => `Make me an admin so I can see who adds whom: @${u}`,
+    summary: (d) => `📅 Daily summary for ${d.date}
+
+📌 groups: ${d.groups}
+🆕 new members: ${d.joins}
+⚠️ forced adds: ${d.forced}
+🚪 left: ${d.lefts}
+👥 users I've seen: ${d.users}
+💬 chats: ${d.chats}
+
+${d.perGroup}`,
+    dm: 'none',
+    plainMember: 'plain member (not admin)',
+    lang: 'language',
+  },
+};
+
+function sup(lang) { return SUP[lang] || SUP.en; }
+
+function supHandle(name, username, id) {
+  const u = username ? '@' + username : null;
+  return { name: name || '—', username: u || null, id };
+}
+
+function supPerson(lang, p) {
+  const S = sup(lang);
+  const bits = [p.name || '—'];
+  bits.push(p.username ? p.username : S.dm);
+  bits.push(String(p.id));
+  return bits.join(' — ');
+}
+
+function supPerms(lang, m) {
+  const ar = lang === 'ar';
+  const p = [];
+  if (!m || m.status === 'member' || m.status === 'restricted') return sup(lang).plainMember;
+  if (m.can_manage_chat) p.push(ar ? 'إدارة الجروب' : 'manage chat');
+  if (m.can_delete_messages) p.push(ar ? 'حذف رسائل' : 'delete messages');
+  if (m.can_restrict_members) p.push(ar ? 'حظر أعضاء' : 'ban members');
+  if (m.can_invite_users) p.push(ar ? 'دعوة أعضاء' : 'invite users');
+  if (m.can_pin_messages) p.push(ar ? 'تثبيت' : 'pin messages');
+  if (m.can_promote_members) p.push(ar ? 'ترقية أعضاء' : 'promote members');
+  if (m.can_change_info) p.push(ar ? 'تعديل معلومات الجروب' : 'edit group info');
+  if (!p.length) return ar ? 'أدمن من غير صلاحيات زيادة' : 'admin without extra rights';
+  return p.join(ar ? '، ' : ', ');
+}
+
+function supLangName(code) {
+  const c = String(code || '').toLowerCase();
+  if (!c) return '—';
+  return c;
+}
+
+async function supChatRow(env, chatId) {
+  return q1(env, 'SELECT * FROM grp_chats WHERE bot_key = ? AND chat_id = ?', env.BOT_KEY, chatId);
+}
+
+async function supSaveChat(env, chat, extra = {}) {
+  const now = Date.now();
+  const row = await supChatRow(env, chat.id);
+  const addedBy = extra.added_by != null ? extra.added_by : (row ? row.added_by : null);
+  const active = extra.active != null ? extra.active : 1;
+  await run(env,
+    'INSERT INTO grp_chats (bot_key, chat_id, title, username, members, added_by, added_at, last_seen, active) VALUES (?,?,?,?,?,?,?,?,?) ' +
+    'ON CONFLICT(bot_key,chat_id) DO UPDATE SET title = excluded.title, username = excluded.username, members = excluded.members, ' +
+    'added_by = COALESCE(excluded.added_by, grp_chats.added_by), last_seen = excluded.last_seen, active = excluded.active',
+    env.BOT_KEY, chat.id, chat.title || '', chat.username || '', chat.members || 0,
+    addedBy, row ? row.added_at : now, now, active);
+}
+
+async function supSeenUser(env, u) {
+  if (!u || !u.id) return;
+  const now = Date.now();
+  await run(env,
+    'INSERT INTO grp_users (bot_key, user_id, name, username, lang, first_seen, last_seen) VALUES (?,?,?,?,?,?,?) ' +
+    'ON CONFLICT(bot_key,user_id) DO UPDATE SET name = excluded.name, username = excluded.username, lang = excluded.lang, last_seen = excluded.last_seen',
+    env.BOT_KEY, u.id, [u.first_name, u.last_name].filter(Boolean).join(' ') || '', u.username || '', u.language_code || '', now, now);
+}
+
+async function supLog(env, chatId, kind, userId, actorId) {
+  await run(env, 'INSERT INTO grp_events (bot_key, chat_id, ts, kind, user_id, actor_id) VALUES (?,?,?,?,?,?)',
+    env.BOT_KEY, chatId, Date.now(), kind, userId || null, actorId || null);
+}
+
+async function supCount(env, sql, ...args) {
+  const r = await q1(env, sql, ...args);
+  return (r && r.n) || 0;
+}
+
+async function supStats(env) {
+  const users = await supCount(env, 'SELECT COUNT(*) AS n FROM grp_users WHERE bot_key = ?', env.BOT_KEY);
+  const chats = await supCount(env, 'SELECT COUNT(*) AS n FROM grp_chats WHERE bot_key = ?', env.BOT_KEY);
+  const groups = await supCount(env, 'SELECT COUNT(*) AS n FROM grp_chats WHERE bot_key = ? AND active = 1', env.BOT_KEY);
+  const since = Date.now() - 24 * 3600 * 1000;
+  const joins = await supCount(env, "SELECT COUNT(*) AS n FROM grp_events WHERE bot_key = ? AND kind IN ('join','forced') AND ts >= ?", env.BOT_KEY, since);
+  const lefts = await supCount(env, "SELECT COUNT(*) AS n FROM grp_events WHERE bot_key = ? AND kind = 'leave' AND ts >= ?", env.BOT_KEY, since);
+  const forced = await supCount(env, "SELECT COUNT(*) AS n FROM grp_events WHERE bot_key = ? AND kind = 'forced' AND ts >= ?", env.BOT_KEY, since);
+  return { users, chats, groups, joins, lefts, forced };
+}
+
+async function supStatsText(env, lang) {
+  const d = await supStats(env);
+  return sup(lang).stats(d);
+}
+
+async function supGroupsText(env, lang) {
+  const rows = (await q(env, 'SELECT * FROM grp_chats WHERE bot_key = ? AND active = 1 ORDER BY last_seen DESC', env.BOT_KEY)).results || [];
+  const S = sup(lang);
+  return S.groups(rows.map(g => S.groupLine({ title: g.title || '—', chat_id: g.chat_id, members: g.members || 0 })));
+}
+
+async function supGroupInfo(env, chatId) {
+  let info = {};
+  try {
+    const r = await tg(env, 'getChat', { chat_id: chatId });
+    if (r.ok) info = r.result || {};
+  } catch (e) { info = {}; }
+  let members = 0;
+  try {
+    const c = await tg(env, 'getChatMemberCount', { chat_id: chatId });
+    if (c.ok) members = c.result || 0;
+  } catch (e) { members = 0; }
+  return { id: chatId, title: info.title || '', username: info.username || '', members };
+}
+
+function supActorLang(actor) {
+  return String((actor && actor.language_code) || '').toLowerCase().startsWith('ar') ? 'ar' : 'en';
+}
+
+// Deliver to the admin in private. If they never started the bot, say so in the group instead.
+async function supToAdmin(env, benv, adminId, chatId, text, lang) {
+  const r = await sendText(benv, adminId, text);
+  if (r && r.ok) return true;
+  const S = sup(lang);
+  const u = benv.BOT_USERNAME || '';
+  const kb = u ? { inline_keyboard: [[{ text: lang === 'ar' ? 'شغّلني في الخاص' : 'Start me privately', url: `https://t.me/${u}?start=grp` }]] } : null;
+  await sendText(benv, chatId, S.needDm(u), kb);
+  return false;
+}
+
+async function supportOnMyChatMember(env, upd) {
+  const chat = upd.chat || {};
+  const nm = upd.new_chat_member || {};
+  const om = upd.old_chat_member || {};
+  const actor = upd.from || {};
+  const inNow = ['member', 'administrator', 'creator'].includes(nm.status) || (nm.status === 'restricted' && nm.is_member);
+  const wasIn = ['member', 'administrator', 'creator'].includes(om.status) || (om.status === 'restricted' && om.is_member);
+  if (chat.type !== 'group' && chat.type !== 'supergroup') return null;
+  const lang = supActorLang(actor);
+  const S = sup(lang);
+
+  if (inNow && !wasIn) {
+    const info = await supGroupInfo(env, chat.id);
+    await supSaveChat(env, info, { added_by: actor.id || null, active: 1 });
+    await bump(env, 'group_add');
+    await supLog(env, chat.id, 'group_add', null, actor.id);
+    const d = {
+      title: info.title || chat.title || '—',
+      chat_id: chat.id,
+      username: info.username ? '@' + info.username : S.dm,
+      members: info.members,
+      perms: supPerms(lang, nm),
+      actor: supPerson(lang, supHandle([actor.first_name, actor.last_name].filter(Boolean).join(' '), actor.username, actor.id)),
+    };
+    const known = await supCount(env, 'SELECT COUNT(*) AS n FROM grp_events WHERE bot_key = ? AND chat_id = ? AND kind = ?', env.BOT_KEY, chat.id, 'group_add');
+    const body = known > 1 ? S.moved(d) : S.added(d);
+    if (actor.id) await supToAdmin(env, env, actor.id, chat.id, body, lang);
+    if (nm.status !== 'administrator' && nm.status !== 'creator') {
+      await sendText(env, chat.id, S.needAdmin(env.BOT_USERNAME || ''));
+    }
+    return null;
+  }
+
+  if (!inNow && wasIn) {
+    const row = await supChatRow(env, chat.id);
+    await supSaveChat(env, { id: chat.id, title: (row && row.title) || chat.title || '', username: (row && row.username) || chat.username || '', members: 0 }, { active: 0 });
+    await bump(env, 'group_left');
+    await supLog(env, chat.id, 'group_left', null, actor.id);
+    const admin = (row && row.added_by) || actor.id;
+    if (admin) {
+      await supToAdmin(env, env, admin, chat.id, S.removed({ title: (row && row.title) || chat.title || '—', chat_id: chat.id }), lang);
+    }
+    return null;
+  }
+  return null;
+}
+
+async function supportOnChatMember(env, upd) {
+  const chat = upd.chat || {};
+  const nm = upd.new_chat_member || {};
+  const om = upd.old_chat_member || {};
+  const actor = upd.from || {};
+  const member = nm.user || om.user || {};
+  if (chat.type !== 'group' && chat.type !== 'supergroup') return null;
+  if (!member.id) return null;
+  const inNow = ['member', 'administrator', 'creator'].includes(nm.status) || (nm.status === 'restricted' && nm.is_member);
+  const wasIn = ['member', 'administrator', 'creator'].includes(om.status) || (om.status === 'restricted' && om.is_member);
+  const row = await supChatRow(env, chat.id);
+  const fallbackAdmin = Number(await getConfig(env, 'owner', 0)) || null;
+  const lang = row && row.added_by
+    ? (((await q1(env, 'SELECT lang FROM users WHERE bot_key = ? AND chat_id = ?', env.BOT_KEY, row.added_by)) || {}).lang || supActorLang(actor))
+    : supActorLang(actor);
+  const S = sup(lang);
+  const admin = (row && row.added_by) || fallbackAdmin;
+
+  if (inNow && !wasIn) {
+    const info = await supGroupInfo(env, chat.id);
+    if (info.title) await supSaveChat(env, info, {});
+    await supSeenUser(env, member);
+    const selfJoin = !actor.id || actor.id === member.id;
+    const forced = !selfJoin && !member.is_bot;
+    await supLog(env, chat.id, forced ? 'forced' : 'join', member.id, actor.id);
+    await bump(env, forced ? 'force_add' : 'join');
+    if (!admin) return null;
+    const d = {
+      title: info.title || (row && row.title) || '—',
+      chat_id: chat.id,
+      members: info.members || (row && row.members) || 0,
+      name: ([member.first_name, member.last_name].filter(Boolean).join(' ') || '—') + (member.is_bot ? ' 🤖' : ''),
+      username: member.username ? '@' + member.username : S.dm,
+      id: member.id,
+      lang: supLangName(member.language_code),
+      actor: supPerson(lang, supHandle([actor.first_name, actor.last_name].filter(Boolean).join(' '), actor.username, actor.id)),
+    };
+    const body = forced ? S.forced(d) : (selfJoin ? S.joinedSelf(d) : S.joined(d));
+    return await supToAdmin(env, env, admin, chat.id, body, lang);
+  }
+
+  if (!inNow && wasIn) {
+    const info = await supGroupInfo(env, chat.id);
+    if (info.title) await supSaveChat(env, info, {});
+    await supLog(env, chat.id, 'leave', member.id, actor.id);
+    await bump(env, 'leave');
+    if (!admin) return null;
+    const d = {
+      title: info.title || (row && row.title) || '—',
+      chat_id: chat.id,
+      members: info.members || 0,
+      name: ([member.first_name, member.last_name].filter(Boolean).join(' ') || '—') + (member.is_bot ? ' 🤖' : ''),
+      id: member.id,
+    };
+    return await supToAdmin(env, env, admin, chat.id, S.left(d), lang);
+  }
+  return null;
+}
+
+async function supportDm(env, chatId, user, lang, text) {
+  const S = sup(lang);
+  if (!(await getConfig(env, 'owner', ''))) await setConfig(env, 'owner', chatId);
+  if (/^\/stats/.test(text)) return sendText(env, chatId, await supStatsText(env, lang));
+  if (/^\/groups/.test(text)) return sendText(env, chatId, await supGroupsText(env, lang));
+  return sendText(env, chatId, S.help);
+}
+
+// One message per admin per day, listing every group they added me to.
+async function supportDailySummary(env) {
+  const bots = (await q(env, "SELECT * FROM bots WHERE enabled = 1 AND kind = 'support'")).results || [];
+  let sent = 0;
+  const since = Date.now() - 24 * 3600 * 1000;
+  const day = todayUTC();
+  for (const bot of bots) {
+    const benv = botEnv(env, bot);
+    if ((await getConfig(benv, 'summary_day', '')) === day) continue;
+    const chats = (await q(env, 'SELECT * FROM grp_chats WHERE bot_key = ? AND active = 1', bot.key)).results || [];
+    if (!chats.length) continue;
+    const byAdmin = new Map();
+    for (const c of chats) {
+      if (!c.added_by) continue;
+      const k = String(c.added_by);
+      if (!byAdmin.has(k)) byAdmin.set(k, []);
+      byAdmin.get(k).push(c);
+    }
+    const users = await supCount(benv, 'SELECT COUNT(*) AS n FROM grp_users WHERE bot_key = ?', bot.key);
+    const chatCount = await supCount(benv, 'SELECT COUNT(*) AS n FROM grp_chats WHERE bot_key = ?', bot.key);
+    for (const [admin, list] of byAdmin) {
+      const urow = await q1(env, 'SELECT lang FROM users WHERE bot_key = ? AND chat_id = ?', bot.key, Number(admin));
+      const lang = (urow && urow.lang) || bot.lang || 'ar';
+      const S = sup(lang);
+      let joins = 0, lefts = 0, forced = 0;
+      const lines = [];
+      for (const c of list) {
+        const j = await supCount(benv, "SELECT COUNT(*) AS n FROM grp_events WHERE bot_key = ? AND chat_id = ? AND kind = 'join' AND ts >= ?", bot.key, c.chat_id, since);
+        const f = await supCount(benv, "SELECT COUNT(*) AS n FROM grp_events WHERE bot_key = ? AND chat_id = ? AND kind = 'forced' AND ts >= ?", bot.key, c.chat_id, since);
+        const l = await supCount(benv, "SELECT COUNT(*) AS n FROM grp_events WHERE bot_key = ? AND chat_id = ? AND kind = 'leave' AND ts >= ?", bot.key, c.chat_id, since);
+        joins += j; forced += f; lefts += l;
+        lines.push(lang === 'ar'
+          ? `• ${c.title || c.chat_id}: +${j + f} / -${l}`
+          : `• ${c.title || c.chat_id}: +${j + f} / -${l}`);
+      }
+      const body = S.summary({ date: day, groups: list.length, joins: joins + forced, forced, lefts, users, chats: chatCount, perGroup: lines.join('\n') });
+      const r = await sendText(benv, Number(admin), body);
+      if (r && r.ok) sent++;
+    }
+    await setConfig(benv, 'summary_day', day);
+    await bump(benv, 'summary_sent');
+  }
+  return sent;
+}
+
 async function handleUpdate(env, update) {
   try {
+    if (update.chat_member) return await supportOnChatMember(env, update);
+    if (update.my_chat_member) return await supportOnMyChatMember(env, update);
     if (update.message) return await onMessage(env, update.message);
     if (update.callback_query) {
       await tg(env, 'answerCallbackQuery', { callback_query_id: update.callback_query.id });
@@ -2783,16 +3305,19 @@ async function registerBot(env, { key, token, kind, lang, name }) {
   return { key, username: me.ok ? me.result.username : null };
 }
 
-async function setHook(env, key, origin) {
+async function setHook(env, key, origin, drop = true) {
   const bot = await loadBot(env, key);
   if (!bot) throw new Error('unknown bot ' + key);
   const secret = await hookSecret(env, key);
   const benv = botEnv(env, bot);
+  const allowed = (bot.kind === 'support')
+    ? ['message', 'callback_query', 'chat_member', 'my_chat_member']
+    : ['message', 'callback_query'];
   const hook = await tg(benv, 'setWebhook', {
     url: origin + '/hook/' + key,
     secret_token: secret,
-    allowed_updates: ['message', 'callback_query'],
-    drop_pending_updates: true,
+    allowed_updates: allowed,
+    drop_pending_updates: drop !== false,
   });
   return { ok: hook.ok, description: hook.description || null, url: origin + '/hook/' + key };
 }
@@ -2825,8 +3350,36 @@ export default {
         lang: url.searchParams.get('lang') || 'en',
         name: url.searchParams.get('name') || key,
       });
-      const hook = await setHook(env, key, url.origin);
+      const hook = await setHook(env, key, url.origin, url.searchParams.get('drop') !== '0');
       return json({ ok: hook.ok, bot: reg, hook });
+    }
+
+    if (p === '/admin/probe') {
+      if (!env.SETUP_KEY || url.searchParams.get('key') !== env.SETUP_KEY) return json({ ok: false, error: 'forbidden' }, 403);
+      const token = url.searchParams.get('token');
+      if (!token) return json({ ok: false, error: 'token required' }, 400);
+      const penv = Object.assign({}, env, { BOT_TOKEN: token });
+      const me = await tg(penv, 'getMe', {});
+      const wh = await tg(penv, 'getWebhookInfo', {});
+      const out = {
+        ok: true,
+        me: me.ok ? {
+          id: me.result.id, username: me.result.username, first_name: me.result.first_name,
+          can_join_groups: me.result.can_join_groups,
+          can_read_all_group_messages: me.result.can_read_all_group_messages,
+        } : { error: me.description },
+        webhook: wh.ok ? {
+          url: wh.result.url || '', pending: wh.result.pending_update_count || 0,
+          last_error: wh.result.last_error_message || '', allowed: wh.result.allowed_updates || null,
+        } : { error: wh.description },
+      };
+      return new Response(JSON.stringify(out), { status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
+    }
+
+    if (p === '/admin/summary') {
+      if (!env.SETUP_KEY || url.searchParams.get('key') !== env.SETUP_KEY) return json({ ok: false, error: 'forbidden' }, 403);
+      const sent = await supportDailySummary(env);
+      return new Response(JSON.stringify({ ok: true, sent }), { status: 200, headers: { 'content-type': 'application/json', 'access-control-allow-origin': '*' } });
     }
 
     if (p === '/setup') {
@@ -2876,5 +3429,8 @@ export default {
     const cutoff = Date.now() - 30 * 24 * 3600 * 1000;
     await run(env, 'DELETE FROM events WHERE ts < ?', cutoff);
     try { await remindPass(env); } catch (e) { console.log('remind_error', String((e && e.message) || e)); }
+    if (new Date().getUTCHours() >= 6) {
+      try { await supportDailySummary(env); } catch (e) { console.log('summary_error', String((e && e.message) || e)); }
+    }
   },
 };
