@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.38';
+const VERSION = '1.0.39';
 
 // One line at the end of every /start welcome, in every bot. The owner's exact
 // wording, kept in one place so it can be changed once.
