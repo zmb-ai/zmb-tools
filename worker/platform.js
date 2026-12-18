@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.33';
+const VERSION = '1.0.34';
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
 const GLOBAL_DAILY = 3500;
@@ -2398,8 +2398,10 @@ async function qrAnswer(env, chatId, lang, text) {
 
 async function onMessage(env, msg) {
   const chatId = msg.chat.id;
-  const user = await getUser(env, chatId, msg.from);
   const kind = env.BOT_KIND || 'saver';
+  // The support bot answers in private only; group traffic is handled by the member updates.
+  if (kind === 'support' && msg.chat && msg.chat.type && msg.chat.type !== 'private') return null;
+  const user = await getUser(env, chatId, msg.from);
   let lang = user.lang || env.BOT_LANG || 'en';
   if (!langOk(kind, lang)) lang = 'en';
   const text = (msg.text || msg.caption || '').trim();
