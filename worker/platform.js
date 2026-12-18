@@ -3,6 +3,10 @@
 
 const VERSION = '1.0.38';
 
+// One line at the end of every /start welcome, in every bot. The owner's exact
+// wording, kept in one place so it can be changed once.
+const FATHER_DUA = '🤲 ادعُ لوالدي بالرحمة، وصلِّ على النبي ﷺ';
+
 
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
@@ -4137,14 +4141,14 @@ async function onStart(env, chatId, user, lang, payload) {
     const st = await tasbihGet(env, chatId);
     const sp = (await chatSponsor(env, chatId, lang)) || (await sponsorLine(env, lang));
     // The dua is a request, never a condition: nothing checks it and nothing gates on it.
-    const parts = [welcome, S.tbDua, promo, tasbihText(lang, st)];
+    const parts = [welcome, S.tbDua, promo, tasbihText(lang, st), FATHER_DUA];
     if (sp) parts.push(sp.text);
     const body = parts.filter(Boolean).join('\n\n');
     return sendText(env, chatId, body, mergeKb(tasbihKb(lang), sp ? sp.kb : null));
   }
   // The dua goes on the tasbih and zakhrafa welcomes only, never on the others for now.
   const dua = kind === 'zakhrafa' ? S.tbDua : null;
-  const body = [welcome, dua, promo].filter(Boolean).join('\n\n');
+  const body = [welcome, dua, promo, FATHER_DUA].filter(Boolean).join('\n\n');
   let kb = shareKeyboard(env, lang, env.BOT_USERNAME, welcome);
   if (kind === 'saver') kb = mergeKb(kb, await familyKeyboard(env, lang));
   return sendText(env, chatId, body, kb);
