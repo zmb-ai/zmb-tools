@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.32';
+const VERSION = '1.0.33';
 const MAX_UPLOAD = 49 * 1024 * 1024;
 const USER_DAILY = 25;
 const GLOBAL_DAILY = 3500;
@@ -3243,8 +3243,8 @@ async function handleUpdate(env, update) {
       const kindOf = update.chat_member ? 'chat_member' : update.my_chat_member ? 'my_chat_member' : update.message ? 'message' : update.callback_query ? 'callback' : 'other';
       try { await bump(env, 'upd_' + kindOf); } catch (e) { console.log('bump_error', String(e && e.message)); }
     }
-    if (update.chat_member) return await supportOnChatMember(env, update);
-    if (update.my_chat_member) return await supportOnMyChatMember(env, update);
+    if (update.chat_member) return await supportOnChatMember(env, update.chat_member);
+    if (update.my_chat_member) return await supportOnMyChatMember(env, update.my_chat_member);
     if (update.message) return await onMessage(env, update.message);
     if (update.callback_query) {
       await tg(env, 'answerCallbackQuery', { callback_query_id: update.callback_query.id });
