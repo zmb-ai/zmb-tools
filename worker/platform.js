@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.42';
+const VERSION = '1.0.43';
 
 // One line at the end of every /start welcome, in every bot. The owner's exact
 // wording, kept in one place so it can be changed once.
@@ -3086,6 +3086,9 @@ async function openrouterChat(env, messages, opts) {
             messages,
             temperature: o.temperature === undefined ? 0.6 : o.temperature,
             max_tokens: o.maxTokens || 700,
+            // Reasoning models on the free ladder spend the whole budget thinking
+            // and come back with empty content; ask for the answer only.
+            reasoning: { enabled: false },
           }),
           signal: ctl.signal,
         });
@@ -3634,6 +3637,7 @@ async function translateAnswer(env, chatId, user, lang, msg, text) {
       },
     ];
     let out = null;
+    let diag = '';
     try {
       out = await openrouterChat(env, trMsgs, { temperature: 0.2, maxTokens: 1400 });
     } catch (e1) {
@@ -3642,33 +3646,35 @@ async function translateAnswer(env, chatId, user, lang, msg, text) {
       try {
         out = await workersAiChat(env, trMsgs, { maxTokens: 1400 });
       } catch (e2) {
-        throw new Error('or:' + techReason(e1) + '|ai:' + techReason(e2));
+        diag = 'or:' + techReason(e1) + '|ai:' + techReason(e2);
       }
     }
-    if (typeof out !== 'string') out = aiText(out) || JSON.stringify(out);
     let srcName = '';
     let tr = '';
-    try {
-      const a = out.indexOf('{');
-      const b = out.lastIndexOf('}');
-      const j = JSON.parse(out.slice(a, b + 1));
-      srcName = String(j.source || '') || (scriptOf(body) === 'ar' ? 'Arabic' : 'English');
-      tr = String(j.translation || '');
-    } catch (e) {
-      tr = out;
+    if (typeof out === 'string') {
+      try {
+        const a = out.indexOf('{');
+        const b = out.lastIndexOf('}');
+        const j = JSON.parse(out.slice(a, b + 1));
+        srcName = String(j.source || '');
+        tr = String(j.translation || '');
+      } catch (e) {
+        tr = out;
+      }
+    } else if (out) {
+      tr = aiText(out) || '';
     }
+    if (!srcName) srcName = scriptOf(body) === 'ar' ? 'Arabic' : 'English';
     if (!tr.trim() || tr.trim() === '[object Object]') {
       // Last resort: the dedicated translation model, which needs no JSON.
       try {
         const m = await env.AI.run('@cf/meta/m2m100-1.2b', { text: body.slice(0, 1800), source_lang: src === 'en' ? 'en' : 'ar', target_lang: target === 'en' ? 'en' : 'ar' });
         const tt = m && (m.translated_text || (m.translations && m.translations[0] && m.translations[0].translated_text));
-        if (tt && String(tt).trim()) {
-          tr = String(tt).trim();
-          srcName = srcName || (src === 'ar' ? 'Arabic' : 'English');
-        }
-      } catch (e3) { /* keep going to the failure below */ }
+        if (tt && String(tt).trim()) tr = String(tt).trim();
+        else diag += '|m2m:empty';
+      } catch (e3) { diag += '|m2m:' + techReason(e3); }
     }
-    if (!tr.trim() || tr.trim() === '[object Object]') throw new Error('empty_translation');
+    if (!tr.trim() || tr.trim() === '[object Object]') throw new Error(diag || 'empty_translation');
     const head = S.trHead(langLabel(srcName, lang), target === 'ar' ? (lang === 'ar' ? 'العربية' : 'Arabic') : (lang === 'ar' ? 'الإنجليزية' : 'English'));
     const parts = [head];
     if (heard) parts.push(S.trHeard(heard));
