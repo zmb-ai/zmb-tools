@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.40';
+const VERSION = '1.0.41';
 
 // One line at the end of every /start welcome, in every bot. The owner's exact
 // wording, kept in one place so it can be changed once.
@@ -3107,12 +3107,23 @@ async function openrouterChat(env, messages, opts) {
 // Fallback model on Workers AI, used when OpenRouter is slow or down.
 const AI_FALLBACK_MODEL = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 
-async function workersAiChat(env, messages) {
+function aiText(r) {
+  if (!r) return '';
+  let t = (r.response !== undefined && r.response !== null) ? r.response
+    : (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content);
+  if (t && typeof t === 'object') {
+    t = (t.response !== undefined ? t.response : (t.content !== undefined ? t.content : (t.text !== undefined ? t.text : null)));
+    if (t === null) return '';
+  }
+  return t === undefined || t === null ? '' : String(t);
+}
+
+async function workersAiChat(env, messages, opts) {
   if (!env.AI) throw new Error('no_ai');
-  const r = await env.AI.run(AI_FALLBACK_MODEL, { messages, max_tokens: 800 });
-  const txt = r && (r.response || (r.choices && r.choices[0] && r.choices[0].message && r.choices[0].message.content));
-  if (!txt || !String(txt).trim()) throw new Error('empty');
-  return String(txt).trim();
+  const r = await env.AI.run(AI_FALLBACK_MODEL, { messages, max_tokens: (opts && opts.maxTokens) || 800 });
+  const txt = aiText(r);
+  if (!txt.trim()) throw new Error('empty');
+  return txt.trim();
 }
 
 /* ---------------- kind: ai ---------------- */
@@ -3624,15 +3635,16 @@ async function translateAnswer(env, chatId, user, lang, msg, text) {
     } catch (e1) {
       // Same small local model the AI bot falls back to, so a slow queue does
       // not turn into "the translation is not coming back".
-      out = await workersAiChat(env, trMsgs);
+      out = await workersAiChat(env, trMsgs, { maxTokens: 1400 });
     }
+    if (typeof out !== 'string') out = aiText(out) || JSON.stringify(out);
     let srcName = '';
     let tr = '';
     try {
       const a = out.indexOf('{');
       const b = out.lastIndexOf('}');
       const j = JSON.parse(out.slice(a, b + 1));
-      srcName = String(j.source || '');
+      srcName = String(j.source || '') || (scriptOf(body) === 'ar' ? 'Arabic' : 'English');
       tr = String(j.translation || '');
     } catch (e) {
       tr = out;
