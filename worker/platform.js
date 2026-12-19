@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.44';
+const VERSION = '1.0.45';
 
 // One line at the end of every /start welcome, in every bot. The owner's exact
 // wording, kept in one place so it can be changed once.
@@ -3638,13 +3638,16 @@ async function translateAnswer(env, chatId, user, lang, msg, text) {
     ];
     let out = null;
     let diag = '';
+    let pathUsed = '';
     try {
       out = await openrouterChat(env, trMsgs, { temperature: 0.2, maxTokens: 1400 });
+      pathUsed = 'or';
     } catch (e1) {
       // Same small local model the AI bot falls back to, so a slow queue does
       // not turn into "the translation is not coming back".
       try {
         out = await workersAiChat(env, trMsgs, { maxTokens: 1400 });
+        pathUsed = 'ai';
       } catch (e2) {
         diag = 'or:' + techReason(e1) + '|ai:' + techReason(e2);
       }
@@ -3665,7 +3668,7 @@ async function translateAnswer(env, chatId, user, lang, msg, text) {
       tr = aiText(out) || '';
     }
     if (!srcName) srcName = scriptOf(body) === 'ar' ? 'Arabic' : 'English';
-    let via = tr.trim() && tr.trim() !== '[object Object]' ? 'chat' : '';
+    let via = tr.trim() && tr.trim() !== '[object Object]' ? (pathUsed || 'chat') : '';
     if (!tr.trim() || tr.trim() === '[object Object]') {
       // Last resort: the dedicated translation model, which needs no JSON.
       try {
