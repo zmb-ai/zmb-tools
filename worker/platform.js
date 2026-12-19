@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.41';
+const VERSION = '1.0.42';
 
 // One line at the end of every /start welcome, in every bot. The owner's exact
 // wording, kept in one place so it can be changed once.
@@ -3122,7 +3122,11 @@ async function workersAiChat(env, messages, opts) {
   if (!env.AI) throw new Error('no_ai');
   const r = await env.AI.run(AI_FALLBACK_MODEL, { messages, max_tokens: (opts && opts.maxTokens) || 800 });
   const txt = aiText(r);
-  if (!txt.trim()) throw new Error('empty');
+  if (!txt.trim()) {
+    // Keep the shape of what came back so a failure in the events table says why.
+    const shape = r === null || r === undefined ? 'null' : (typeof r === 'object' ? Object.keys(r).join(',') + '/' + typeof r.response : typeof r);
+    throw new Error('empty:' + String(shape).slice(0, 60));
+  }
   return txt.trim();
 }
 
@@ -3635,7 +3639,11 @@ async function translateAnswer(env, chatId, user, lang, msg, text) {
     } catch (e1) {
       // Same small local model the AI bot falls back to, so a slow queue does
       // not turn into "the translation is not coming back".
-      out = await workersAiChat(env, trMsgs, { maxTokens: 1400 });
+      try {
+        out = await workersAiChat(env, trMsgs, { maxTokens: 1400 });
+      } catch (e2) {
+        throw new Error('or:' + techReason(e1) + '|ai:' + techReason(e2));
+      }
     }
     if (typeof out !== 'string') out = aiText(out) || JSON.stringify(out);
     let srcName = '';
@@ -3649,7 +3657,18 @@ async function translateAnswer(env, chatId, user, lang, msg, text) {
     } catch (e) {
       tr = out;
     }
-    if (!tr.trim()) throw new Error('empty_translation');
+    if (!tr.trim() || tr.trim() === '[object Object]') {
+      // Last resort: the dedicated translation model, which needs no JSON.
+      try {
+        const m = await env.AI.run('@cf/meta/m2m100-1.2b', { text: body.slice(0, 1800), source_lang: src === 'en' ? 'en' : 'ar', target_lang: target === 'en' ? 'en' : 'ar' });
+        const tt = m && (m.translated_text || (m.translations && m.translations[0] && m.translations[0].translated_text));
+        if (tt && String(tt).trim()) {
+          tr = String(tt).trim();
+          srcName = srcName || (src === 'ar' ? 'Arabic' : 'English');
+        }
+      } catch (e3) { /* keep going to the failure below */ }
+    }
+    if (!tr.trim() || tr.trim() === '[object Object]') throw new Error('empty_translation');
     const head = S.trHead(langLabel(srcName, lang), target === 'ar' ? (lang === 'ar' ? 'العربية' : 'Arabic') : (lang === 'ar' ? 'الإنجليزية' : 'English'));
     const parts = [head];
     if (heard) parts.push(S.trHeard(heard));
