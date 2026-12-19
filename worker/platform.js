@@ -3665,13 +3665,16 @@ async function translateAnswer(env, chatId, user, lang, msg, text) {
       tr = aiText(out) || '';
     }
     if (!srcName) srcName = scriptOf(body) === 'ar' ? 'Arabic' : 'English';
+    let via = tr.trim() && tr.trim() !== '[object Object]' ? 'chat' : '';
     if (!tr.trim() || tr.trim() === '[object Object]') {
       // Last resort: the dedicated translation model, which needs no JSON.
       try {
+        let served = false;
         const m = await env.AI.run('@cf/meta/m2m100-1.2b', { text: body.slice(0, 1800), source_lang: src === 'en' ? 'en' : 'ar', target_lang: target === 'en' ? 'en' : 'ar' });
         const tt = m && (m.translated_text || (m.translations && m.translations[0] && m.translations[0].translated_text));
-        if (tt && String(tt).trim()) tr = String(tt).trim();
+        if (tt && String(tt).trim()) { tr = String(tt).trim(); served = true; }
         else diag += '|m2m:empty';
+        via = served ? 'm2m' : '';
       } catch (e3) { diag += '|m2m:' + techReason(e3); }
     }
     if (!tr.trim() || tr.trim() === '[object Object]') throw new Error(diag || 'empty_translation');
@@ -3682,7 +3685,7 @@ async function translateAnswer(env, chatId, user, lang, msg, text) {
     if (truncated) parts.push(S.trCut);
     await bump(env, 'tr_ans');
     await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
-      env.BOT_KEY, Date.now(), chatId, 'translate', 1, Date.now() - started, viaLink ? 'ok:link' : 'ok:text');
+      env.BOT_KEY, Date.now(), chatId, 'translate', 1, Date.now() - started, (viaLink ? 'ok:link:' : 'ok:text:') + via + (diag ? '|' + diag.slice(0, 70) : ''));
     return sendText(env, chatId, parts.join('\n\n'));
   } catch (e) {
     await bump(env, 'tr_fail');
