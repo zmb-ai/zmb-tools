@@ -4179,11 +4179,11 @@ async function onCallback(env, cq) {
     if (kindCb === 'tasbih') {
       const st = await tasbihGet(env, chatId2);
       const sp = (await chatSponsor(env, chatId2, pick)) || (await sponsorLine(env, pick));
-      const parts = [S3.langSet, welcomeFor(pick, kindCb), S3.tbDua, tasbihText(pick, st)];
+      const parts = [S3.langSet, welcomeFor(pick, kindCb), S3.tbDua, tasbihText(pick, st), FATHER_DUA];
       if (sp) parts.push(sp.text);
       return sendText(env, chatId2, parts.filter(Boolean).join('\n\n'), mergeKb(tasbihKb(pick), sp ? sp.kb : null));
     }
-    return sendText(env, chatId2, S3.langSet + '\n\n' + welcomeFor(pick, kindCb));
+    return sendText(env, chatId2, [S3.langSet, welcomeFor(pick, kindCb), FATHER_DUA].filter(Boolean).join('\n\n'));
   }
   if (data.startsWith('az:')) {
     const [, set, idx] = data.split(':');
