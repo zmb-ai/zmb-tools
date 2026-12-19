@@ -3065,14 +3065,14 @@ async function openrouterChat(env, messages, opts) {
   const o = opts || {};
   const key = env.OPENROUTER_API_KEY;
   if (!key) throw new Error('no_key');
-  const ctl = new AbortController();
-  const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, o.timeout || 8000);
-  try {
-    const ladder = o.route === 'strong' ? AI_MODELS_STRONG : AI_MODELS_FAST;
-    const list = o.model ? [o.model] : ladder;
-    let lastErr = null;
-    for (const model of list) {
-      try {
+  // One budget per model: a slow first model must not eat the fallback's time.
+  const ladder = o.route === 'strong' ? AI_MODELS_STRONG : AI_MODELS_FAST;
+  const list = o.model ? [o.model] : ladder;
+  let lastErr = null;
+  for (const model of list) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, o.timeout || 8000);
+    try {
         const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
           method: 'POST',
           headers: {
@@ -3095,12 +3095,13 @@ async function openrouterChat(env, messages, opts) {
         const txt = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
         if (!txt || !String(txt).trim()) { lastErr = new Error('empty:' + model); continue; }
         return String(txt).trim();
-      } catch (e) {
-        lastErr = e;
-      }
+    } catch (e) {
+      lastErr = e;
+    } finally {
+      clearTimeout(timer);
     }
-    throw lastErr || new Error('or_failed');
-  } finally { clearTimeout(timer); }
+  }
+  throw lastErr || new Error('or_failed');
 }
 
 // Fallback model on Workers AI, used when OpenRouter is slow or down.
@@ -3608,7 +3609,7 @@ async function translateAnswer(env, chatId, user, lang, msg, text) {
   await tg(env, 'sendChatAction', { chat_id: chatId, action: 'typing' });
   const started = Date.now();
   try {
-    const out = await openrouterChat(env, [
+    const trMsgs = [
       { role: 'system', content: 'You are a precise translator. You answer with one JSON object and nothing else.' },
       {
         role: 'user',
@@ -3616,7 +3617,15 @@ async function translateAnswer(env, chatId, user, lang, msg, text) {
           'Do not translate names of places or people unless they have a common ' + targetName + ' form. ' +
           'Return only this JSON: {"source":"<source language name in English>","translation":"<the translation>"}\n<t>\n' + body + '\n</t>',
       },
-    ], { temperature: 0.2, maxTokens: 1400 });
+    ];
+    let out = null;
+    try {
+      out = await openrouterChat(env, trMsgs, { temperature: 0.2, maxTokens: 1400 });
+    } catch (e1) {
+      // Same small local model the AI bot falls back to, so a slow queue does
+      // not turn into "the translation is not coming back".
+      out = await workersAiChat(env, trMsgs);
+    }
     let srcName = '';
     let tr = '';
     try {
