@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.45';
+const VERSION = '1.0.46';
 
 // One line at the end of every /start welcome, in every bot. The owner's exact
 // wording, kept in one place so it can be changed once.
@@ -107,7 +107,7 @@ const L = {
     welcome: (first) => `أهلاً${first ? ' ' + first : ''} 👋\n\nابعتلي أي لينك فيديو من تيك توك أو إكس (تويتر) وأنا أنزّله لك هنا على طول، من غير علامة مائية ومن غير إعلانات مزعجة.\n\nالاستخدام مجاني بالكامل.`,
     help: `إزاي تستخدمني:\n\n١. انسخ لينك الفيديو\n٢. الصقه هنا وابعته\n٣. هجيلك بالفيديو في ثواني\n\nبشتغل مع: تيك توك، إكس/تويتر، وأي لينك مباشر لصورة أو فيديو.\n\nأوامر: /start /help /lang /quota /share`,
     working: '⏳ بجيب الفيديو...',
-    unsupported: 'اللينك ده مش مدعوم لسه. بشتغل مع تيك توك وإكس (تويتر) واللينكات المباشرة.',
+    unsupported: 'اللينك ده مش مدعوم لسه. بشتغل مع تيك توك وإكس (تويتر) واللينكات المباشرة للملفات.\n\nابعتلي لينك تيك توك أو إكس، أو لينك ملف مباشر، وأنا هنزّله لك ببلاش ومن غير علامة مائية.',
     notALink: 'ابعتلي لينك فيديو من تيك توك أو إكس وأنا هنزّله لك.',
     ctReady: 'تمام، أنت صاحب البوت دلوقتي وأي رسالة تيجي هتوصلك هنا.',
     ctStart: 'ابعت رسالتك، وهتوصل لصاحب البوت ومعاها اسمك ويوزرك على تيليجرام.',
@@ -256,7 +256,7 @@ const L = {
     welcome: (first) => `Hey${first ? ' ' + first : ''} 👋\n\nSend me any TikTok or X (Twitter) video link and I'll send the file back here, no watermark, no fuss.\n\nFree to use.`,
     help: `How to use me:\n\n1. Copy a video link\n2. Paste it here\n3. I send the file back in seconds\n\nWorks with: TikTok, X/Twitter, and any direct image or video link.\n\nCommands: /start /help /lang /quota /share`,
     working: '⏳ Fetching your file...',
-    unsupported: "That link isn't supported yet. I handle TikTok, X (Twitter) and direct media links.",
+    unsupported: "That link isn't supported yet. I handle TikTok, X (Twitter) and direct file links.\n\nSend me a TikTok or X link, or a direct file link, and I'll download it for you, free and with no watermark.",
     notALink: 'Send me a TikTok or X video link and I will fetch it.',
     ctReady: 'Done. You are the owner of this bot; anything people send here comes to you.',
     ctStart: 'Send your message. It reaches the bot owner together with your Telegram name and username.',
@@ -409,7 +409,7 @@ Envíame un enlace de vídeo de TikTok o X (Twitter) y te devuelvo el archivo aq
 Es gratis.`,
     help: "Cómo usarme:\n\n1. Copia el enlace del vídeo\n2. Pégalo aquí\n3. Te devuelvo el archivo en segundos\n\nFunciona con: TikTok, X/Twitter y cualquier enlace directo de imagen o vídeo.\n\nComandos: /start /help /lang /quota /share",
     working: "⏳ Buscando tu archivo...",
-    unsupported: "Ese enlace aún no está soportado. Trabajo con TikTok, X (Twitter) y enlaces directos.",
+    unsupported: "Ese enlace aún no está soportado. Trabajo con TikTok, X (Twitter) y enlaces directos a archivos.\n\nMándame un enlace de TikTok o de X, o un enlace directo a un archivo, y te lo descargo gratis y sin marca de agua.",
     notALink: "Envíame un enlace de TikTok o X y te lo descargo.",
     ctReady: "Listo. Ahora eres el dueño de este bot y todo lo que la gente envíe aquí te llegará a ti.",
     ctStart: "Envía tu mensaje. Llega al dueño del bot junto con tu nombre y tu usuario de Telegram.",
@@ -501,7 +501,7 @@ Envoie-moi un lien vidéo TikTok ou X (Twitter) et je te renvoie le fichier ici,
 C'est gratuit.`,
     help: "Comment m'utiliser :\n\n1. Copie le lien de la vidéo\n2. Colle-le ici\n3. Je te renvoie le fichier en quelques secondes\n\nFonctionne avec : TikTok, X/Twitter et tout lien direct d'image ou de vidéo.\n\nCommandes : /start /help /lang /quota /share",
     working: "⏳ Je récupère ton fichier...",
-    unsupported: "Ce lien n'est pas encore pris en charge. Je gère TikTok, X (Twitter) et les liens directs.",
+    unsupported: "Ce lien n'est pas encore pris en charge. Je gère TikTok, X (Twitter) et les liens directs vers des fichiers.\n\nEnvoie-moi un lien TikTok ou X, ou un lien direct vers un fichier, et je te le télécharge gratuitement et sans filigrane.",
     notALink: "Envoie-moi un lien TikTok ou X et je te le télécharge.",
     ctReady: "C'est fait. Tu es maintenant le propriétaire de ce bot et tout ce qu'on lui envoie t'arrive ici.",
     ctStart: "Envoie ton message. Il arrive au propriétaire du bot avec ton nom et ton identifiant Telegram.",
@@ -593,7 +593,7 @@ Aujourd'hui : ${n}`,
 पूरी तरह मुफ़्त।`,
     help: "मुझे कैसे इस्तेमाल करें:\n\n1. वीडियो का लिंक कॉपी करें\n2. यहाँ पेस्ट करें\n3. कुछ सेकंड में फ़ाइल वापस मिल जाएगी\n\nकाम करता है: TikTok, X/Twitter और कोई भी सीधा इमेज या वीडियो लिंक।\n\nकमांड: /start /help /lang /quota /share",
     working: "⏳ आपकी फ़ाइल ला रहा हूँ...",
-    unsupported: "यह लिंक अभी सपोर्टेड नहीं है। मैं TikTok, X (Twitter) और सीधे लिंक संभालता हूँ।",
+    unsupported: "यह लिंक अभी सपोर्टेड नहीं है। मैं TikTok, X (Twitter) और सीधे फ़ाइल लिंक संभालता हूँ।\n\nमुझे TikTok या X का लिंक, या सीधा फ़ाइल लिंक भेजिए, मैं उसे मुफ़्त और बिना वॉटरमार्क के डाउनलोड कर दूँगा।",
     notALink: "मुझे TikTok या X का वीडियो लिंक भेजिए, मैं डाउनलोड कर दूँगा।",
     ctReady: "हो गया। अब आप इस बॉट के मालिक हैं और यहाँ जो भी भेजा जाएगा वह आपको मिलेगा।",
     ctStart: "अपना संदेश भेजिए। यह बॉट के मालिक तक आपके नाम और Telegram यूज़रनेम के साथ पहुँचेगा।",
@@ -685,7 +685,7 @@ ${body}`,
 完全免费。`,
     help: "使用方法：\n\n1. 复制视频链接\n2. 粘贴到这里\n3. 几秒内把文件发回给你\n\n支持：TikTok、X/推特，以及任何图片或视频直链。\n\n命令：/start /help /lang /quota /share",
     working: "⏳ 正在获取文件……",
-    unsupported: "这个链接还不支持。我支持 TikTok、X（推特）和直链。",
+    unsupported: "这个链接还不支持。我支持 TikTok、X（推特）和直链文件。\n\n把 TikTok 或 X 的链接，或者直链文件发给我，我免费帮你下载，而且没有水印。",
     notALink: "把 TikTok 或 X 的视频链接发给我，我来下载。",
     ctReady: "好了。你现在是这个机器人的主人，别人发来的消息都会到你这里。",
     ctStart: "发送你的消息。它会连同你的 Telegram 名字和用户名一起送到机器人主人那里。",
@@ -1991,7 +1991,7 @@ async function onLink(env, chatId, user, lang, found) {
     else if (/^x_deleted|^x_unavailable|^x_http_404/.test(reason)) msg = S.xGone;
     else if (/^x_protected/.test(reason)) msg = S.xPrivate;
     else if (/^x_not_a_tweet/.test(reason)) msg = S.xNotTweet;
-    else if (/^direct_unsupported|^unsupported_platform/.test(reason)) msg = S.unsupported;
+    else if (/^direct_unsupported|^unsupported_platform/.test(reason)) { msg = S.unsupported; await bump(env, 'unsupported_other'); }
     await sendText(env, chatId, msg);
   }
 }
