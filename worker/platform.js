@@ -1,7 +1,7 @@
 // Multi-bot platform: one Worker serves every bot on the account.
 // A new bot = a row in `bots` (BotFather token + kind), no code change.
 
-const VERSION = '1.0.46';
+const VERSION = '1.1.0';
 
 // One line at the end of every /start welcome, in every bot. The owner's exact
 // wording, kept in one place so it can be changed once.
@@ -3061,47 +3061,166 @@ async function takeKindQuota(env, user, metric, userDaily, globalDaily) {
   return { ok: true, left: Math.max(0, userDaily - (user.day_count + 1)) };
 }
 
-async function openrouterChat(env, messages, opts) {
-  const o = opts || {};
+/* ---------------- free model router ---------------- */
+// OmniRoute-style routing inside the Worker: one ladder per task, free models
+// from several providers, and a model that fails is parked for a while so the
+// next call starts past it instead of paying the same timeout again.
+const MODEL_CATALOG = {
+  'google/gemma-4-31b-it:free': { r: 'off' },
+  'google/gemma-4-26b-a4b-it:free': { r: 'off' },
+  'z-ai/glm-5.3:free': { r: 'on' },
+  'recursive/flint-v1.1:free': { r: 'on' },
+  'prime-intellect/intellect-4:free': { r: 'on' },
+  'particle-ai/particle-1:free': { r: 'off' },
+  'nvidia/nemotron-3.5-super-vl:free': { r: 'off' },
+  'nvidia/nemotron-3.5-lightning:free': { r: 'off' },
+  'nvidia/nemotron-3-ultra-550b-a55b:free': { r: 'off' },
+  'openrouter/free': { r: 'off' },
+};
+const LADDERS = {
+  // Translation first goes to the models that write the most natural Arabic.
+  translate: ['google/gemma-4-31b-it:free', 'nvidia/nemotron-3.5-super-vl:free', 'z-ai/glm-5.3:free', 'google/gemma-4-26b-a4b-it:free', 'nvidia/nemotron-3.5-lightning:free', 'openrouter/free'],
+  fast: ['nvidia/nemotron-3.5-super-vl:free', 'nvidia/nemotron-3.5-lightning:free', 'google/gemma-4-26b-a4b-it:free', 'google/gemma-4-31b-it:free', 'openrouter/free'],
+  strong: ['z-ai/glm-5.3:free', 'google/gemma-4-31b-it:free', 'recursive/flint-v1.1:free', 'nvidia/nemotron-3.5-super-vl:free', 'nvidia/nemotron-3.5-lightning:free', 'openrouter/free'],
+};
+// Optional gateway in front of the providers. Unset means talk to OpenRouter
+// directly; set ROUTER_URL (or OMNIROUTE_URL) to route through a hosted
+// gateway that speaks the same API shape.
+function routerBase(env) {
+  const u = String(env.ROUTER_URL || env.OMNIROUTE_URL || '').trim();
+  return (u || 'https://openrouter.ai/api/v1').replace(/\/+$/, '');
+}
+const PARK_MS = { 429: 10 * 60000, 402: 60 * 60000, 404: 6 * 3600000, 401: 30 * 60000, 400: 20 * 60000, 500: 5 * 60000 };
+const health = { loadedAt: 0, rows: new Map(), ready: false };
+
+async function healthRows(env) {
+  const now = Date.now();
+  if (health.ready && now - health.loadedAt < 30000) return health.rows;
+  try {
+    if (!health.ready) {
+      await run(env, 'CREATE TABLE IF NOT EXISTS model_health (model TEXT PRIMARY KEY, fail_until INTEGER DEFAULT 0, fails INTEGER DEFAULT 0, oks INTEGER DEFAULT 0, last_ms INTEGER DEFAULT 0, last_err TEXT, updated_at INTEGER DEFAULT 0)');
+      health.ready = true;
+    }
+    const res = await q(env, 'SELECT model, fail_until, fails, oks, last_ms FROM model_health');
+    health.rows = new Map(((res && res.results) || []).map((r) => [r.model, r]));
+    health.loadedAt = now;
+  } catch (e) { /* routing still works without the memory */ }
+  return health.rows;
+}
+
+function parkRow(env, model, status, msg) {
+  const until = Date.now() + (PARK_MS[status] || 4 * 60000);
+  const row = health.rows.get(model) || { model, fails: 0, oks: 0, last_ms: 0 };
+  row.fail_until = until;
+  row.fails = (row.fails || 0) + 1;
+  health.rows.set(model, row);
+  return run(env, 'INSERT INTO model_health (model, fail_until, fails, oks, last_ms, last_err, updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(model) DO UPDATE SET fail_until = excluded.fail_until, fails = model_health.fails + 1, last_err = excluded.last_err, updated_at = excluded.updated_at',
+    model, until, row.fails, row.oks || 0, row.last_ms || 0, String(msg || '').slice(0, 160), Date.now()).catch(() => {});
+}
+
+function okRow(env, model, ms) {
+  const row = health.rows.get(model) || { model, fails: 0, oks: 0 };
+  row.oks = (row.oks || 0) + 1;
+  row.last_ms = ms;
+  row.fail_until = 0;
+  health.rows.set(model, row);
+  return run(env, 'INSERT INTO model_health (model, fail_until, fails, oks, last_ms, last_err, updated_at) VALUES (?,?,?,?,?,?,?) ON CONFLICT(model) DO UPDATE SET oks = model_health.oks + 1, last_ms = excluded.last_ms, fail_until = 0, updated_at = excluded.updated_at',
+    model, 0, row.fails || 0, row.oks, ms, '', Date.now()).catch(() => {});
+}
+
+// Parked models go last: a fresh model beats a parked one, but a parked one is
+// still better than no answer at all.
+async function candidateModels(env, route, only) {
+  if (only) return [only];
+  const rows = await healthRows(env);
+  const now = Date.now();
+  const list = LADDERS[route] ? LADDERS[route] : LADDERS.fast;
+  const isParked = (m) => rows.get(m) && rows.get(m).fail_until > now;
+  const fresh = list.filter((m) => !isParked(m));
+  const parked = list.filter(isParked).sort((a, b) => rows.get(a).fail_until - rows.get(b).fail_until);
+  return fresh.concat(parked);
+}
+
+function reasoningFor(model, override) {
+  const c = MODEL_CATALOG[model] || { r: 'off' };
+  const mode = override || c.r;
+  if (mode === 'auto') return null;
+  return { enabled: mode === 'on' };
+}
+
+async function callModel(env, model, messages, o) {
   const key = env.OPENROUTER_API_KEY;
   if (!key) throw new Error('no_key');
-  // One budget per model: a slow first model must not eat the fallback's time.
-  const ladder = o.route === 'strong' ? AI_MODELS_STRONG : AI_MODELS_FAST;
-  const list = o.model ? [o.model] : ladder;
+  let mode = MODEL_CATALOG[model] ? MODEL_CATALOG[model].r : 'off';
   let lastErr = null;
-  for (const model of list) {
+  for (let attempt = 0; attempt < 2; attempt++) {
     const ctl = new AbortController();
-    const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, o.timeout || 8000);
+    const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, o.timeout || 9000);
     try {
-        const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-          method: 'POST',
-          headers: {
-            'content-type': 'application/json',
-            authorization: 'Bearer ' + key,
-            'HTTP-Referer': 'https://t.me/zmbtools',
-            'X-Title': 'ZMB Tools',
-          },
-          body: JSON.stringify({
-            model,
-            messages,
-            temperature: o.temperature === undefined ? 0.6 : o.temperature,
-            max_tokens: o.maxTokens || 700,
-            // Reasoning models on the free ladder spend the whole budget thinking
-            // and come back with empty content; ask for the answer only.
-            reasoning: { enabled: false },
-          }),
-          signal: ctl.signal,
-        });
-        let j = null;
-        try { j = await r.json(); } catch (e) { j = null; }
-        if (!r.ok) { lastErr = new Error('http_' + r.status + ':' + model); continue; }
-        const txt = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
-        if (!txt || !String(txt).trim()) { lastErr = new Error('empty:' + model); continue; }
-        return String(txt).trim();
+      const payload = {
+        model,
+        messages,
+        temperature: o.temperature === undefined ? 0.6 : o.temperature,
+        max_tokens: o.maxTokens || 700,
+      };
+      const rs = reasoningFor(model, mode);
+      if (rs) payload.reasoning = rs;
+      const r = await fetch(routerBase(env) + '/chat/completions', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + key,
+          'HTTP-Referer': 'https://t.me/zmbtools',
+          'X-Title': 'ZMB Tools',
+        },
+        body: JSON.stringify(payload),
+        signal: ctl.signal,
+      });
+      let j = null;
+      try { j = await r.json(); } catch (e) { j = null; }
+      if (!r.ok) {
+        const note = (j && j.error && j.error.message) || '';
+        // "Reasoning is mandatory" is a capability, not an outage: flip the
+        // flag and give the same model one more go.
+        if (r.status === 400 && /reasoning/i.test(note) && attempt === 0) {
+          mode = mode === 'on' ? 'off' : 'on';
+          lastErr = new Error('http_400:' + model);
+          continue;
+        }
+        lastErr = new Error('http_' + r.status + ':' + model);
+        lastErr.status = r.status;
+        lastErr.note = note;
+        break;
+      }
+      const txt = j && j.choices && j.choices[0] && j.choices[0].message && j.choices[0].message.content;
+      if (!txt || !String(txt).trim()) { lastErr = new Error('empty:' + model); break; }
+      return { text: String(txt).trim(), model };
     } catch (e) {
       lastErr = e;
+      break;
     } finally {
       clearTimeout(timer);
+    }
+  }
+  throw lastErr || new Error('or_failed');
+}
+
+async function openrouterChat(env, messages, opts) {
+  const o = opts || {};
+  const trace = o.trace || null;
+  const list = await candidateModels(env, o.route || 'fast', o.model);
+  let lastErr = null;
+  for (const model of list) {
+    const t0 = Date.now();
+    try {
+      const r = await callModel(env, model, messages, o);
+      const ms = Date.now() - t0;
+      okRow(env, model, ms);
+      if (trace) { trace.model = model; trace.ms = ms; }
+      return r.text;
+    } catch (e) {
+      lastErr = e;
+      parkRow(env, model, e.status || 0, e.note || e.message);
     }
   }
   throw lastErr || new Error('or_failed');
@@ -3134,19 +3253,6 @@ async function workersAiChat(env, messages, opts) {
 }
 
 /* ---------------- kind: ai ---------------- */
-// Free models, two ladders. A short question goes to the fast one; a long or
-// analytical one starts at the big model. Either way the next model is the
-// fallback, and Workers AI is the last resort.
-const AI_MODELS_FAST = [
-  'nvidia/nemotron-3.5-lightning:free',
-  'nvidia/nemotron-3-ultra-550b-a55b:free',
-];
-const AI_MODELS_STRONG = [
-  'nvidia/nemotron-3-ultra-550b-a55b:free',
-  'nvidia/nemotron-3.5-lightning:free',
-];
-const AI_MODEL = AI_MODELS_STRONG[0];
-
 // Routing rule: length plus the words that mean "do some thinking".
 function aiRoute(text) {
   const s = String(text || '');
@@ -3353,60 +3459,81 @@ async function tgEdit(env, chatId, messageId, text) {
   }
 }
 
-// Reads OpenRouter's SSE stream and hands the growing text to onChunk.
-// Throws when nothing usable arrives, so the caller can fall back.
+// Reads a model's SSE stream and hands the growing text to onChunk. Each rung
+// of the ladder gets its own try: a model that refuses or dies before it says
+// anything is parked and the next one takes over.
 async function openrouterStream(env, messages, opts, onChunk) {
   const o = opts || {};
   const key = env.OPENROUTER_API_KEY;
   if (!key) throw new Error('no_key');
-  const ctl = new AbortController();
-  const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, o.timeout || 30000);
-  try {
-    const ladder = o.route === 'strong' ? AI_MODELS_STRONG : AI_MODELS_FAST;
-    const r = await fetch('https://openrouter.ai/api/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: 'Bearer ' + key,
-        'HTTP-Referer': 'https://t.me/zmbtools',
-        'X-Title': 'ZMB Tools',
-      },
-      body: JSON.stringify({
-        model: (o.model || ladder[0]),
+  const trace = o.trace || null;
+  const list = await candidateModels(env, o.route || 'fast', o.model);
+  let lastErr = null;
+  for (const model of list) {
+    const t0 = Date.now();
+    const ctl = new AbortController();
+    const timer = setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, o.timeout || 12000);
+    try {
+      const payload = {
+        model,
         messages,
         temperature: o.temperature === undefined ? 0.6 : o.temperature,
-        max_tokens: o.maxTokens || 700,
+        max_tokens: o.maxTokens || 800,
         stream: true,
-      }),
-      signal: ctl.signal,
-    });
-    if (!r.ok || !r.body) throw new Error('http_' + r.status);
-    const reader = r.body.getReader();
-    const dec = new TextDecoder();
-    let buf = '';
-    let full = '';
-    for (;;) {
-      const step = await reader.read();
-      if (step.done) break;
-      buf += dec.decode(step.value, { stream: true });
-      let nl;
-      while ((nl = buf.indexOf('\n')) >= 0) {
-        const line = buf.slice(0, nl).trim();
-        buf = buf.slice(nl + 1);
-        if (line.indexOf('data:') !== 0) continue;
-        const data = line.slice(5).trim();
-        if (!data || data === '[DONE]') continue;
-        try {
-          const j = JSON.parse(data);
-          const d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
-          if (d) full += d;
-        } catch (e) { /* a chunk split across reads */ }
+      };
+      const rs = reasoningFor(model);
+      if (rs) payload.reasoning = rs;
+      const r = await fetch(routerBase(env) + '/chat/completions', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          authorization: 'Bearer ' + key,
+          'HTTP-Referer': 'https://t.me/zmbtools',
+          'X-Title': 'ZMB Tools',
+        },
+        body: JSON.stringify(payload),
+        signal: ctl.signal,
+      });
+      if (!r.ok || !r.body) {
+        const e = new Error('http_' + r.status);
+        e.status = r.status;
+        throw e;
       }
-      if (full) await onChunk(full);
+      const reader = r.body.getReader();
+      const dec = new TextDecoder();
+      let buf = '';
+      let full = '';
+      for (;;) {
+        const step = await reader.read();
+        if (step.done) break;
+        buf += dec.decode(step.value, { stream: true });
+        let nl;
+        while ((nl = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, nl).trim();
+          buf = buf.slice(nl + 1);
+          if (line.indexOf('data:') !== 0) continue;
+          const data = line.slice(5).trim();
+          if (!data || data === '[DONE]') continue;
+          try {
+            const j = JSON.parse(data);
+            const d = j.choices && j.choices[0] && j.choices[0].delta && j.choices[0].delta.content;
+            if (d) full += d;
+          } catch (e) { /* a chunk split across reads */ }
+        }
+        if (full) await onChunk(full);
+      }
+      if (!full.trim()) throw new Error('empty');
+      okRow(env, model, Date.now() - t0);
+      if (trace) { trace.model = model; trace.ms = Date.now() - t0; }
+      return full.trim();
+    } catch (e) {
+      lastErr = e;
+      parkRow(env, model, e.status || 0, e.message);
+    } finally {
+      clearTimeout(timer);
     }
-    if (!full.trim()) throw new Error('empty');
-    return full.trim();
-  } finally { clearTimeout(timer); }
+  }
+  throw lastErr || new Error('or_failed');
 }
 
 // Telegram shows plain text, so markdown left in an answer turns into stray
@@ -3449,8 +3576,9 @@ async function aiAnswer(env, chatId, user, lang, text) {
     let partial = '';
     let cut = false;
     let lastAt = 0;
+    const trace = {};
     try {
-      out = await openrouterStream(env, msgs, { maxTokens: 800, route: aiRoute(q) }, async (part) => {
+      out = await openrouterStream(env, msgs, { maxTokens: 800, route: aiRoute(q), trace }, async (part) => {
         partial = part;
         const now = Date.now();
         if (now - lastAt < 1300) return;
@@ -3464,14 +3592,14 @@ async function aiAnswer(env, chatId, user, lang, text) {
         out = partial;
         cut = true;
       } else {
-        out = await openrouterChat(env, msgs, { maxTokens: 800, route: aiRoute(q) });
+        out = await openrouterChat(env, msgs, { maxTokens: 800, route: aiRoute(q), trace });
       }
     }
     await bump(env, 'ai_ans');
     await aiRemember(env, chatId, 'user', q);
     await aiRemember(env, chatId, 'assistant', out);
     await run(env, 'INSERT INTO events (bot_key, ts, chat_id, platform, ok, ms, kind) VALUES (?,?,?,?,?,?,?)',
-      env.BOT_KEY, Date.now(), chatId, 'ai', 1, Date.now() - started, 'ok:ai');
+      env.BOT_KEY, Date.now(), chatId, 'ai', 1, Date.now() - started, 'ok:ai:' + (trace.model || '?') + ':' + (trace.ms || '?') + 'ms');
     const tail = quota.left <= 3 ? '\n\n' + S.aiLeft(quota.left) : '';
     const body = tgFormat(out).slice(0, 3800) + (cut ? '\n\n' + S.aiCut : '') + tail;
     if (msgId) { await tgEdit(env, chatId, msgId, body); return true; }
@@ -3581,6 +3709,23 @@ function langLabel(name, lang) {
   return hit || raw;
 }
 
+// A translation that reads like it was written in the target language, not
+// converted into it word by word. The old prompt only said "keep the meaning",
+// and the models answered with literal calques ("break a leg" came out as
+// "كسر ساق").
+const TR_SYSTEM = 'You are a professional translator. You write the target language the way an educated native speaker writes it. You answer with one JSON object and nothing else.';
+
+function trPrompt(targetName, body) {
+  return 'Translate the text inside <t></t> into ' + targetName + '.\n' +
+    'Rules:\n' +
+    '1. Write it the way a native ' + targetName + ' speaker would actually say it. Same meaning, same tone, same level of formality.\n' +
+    '2. Never translate word for word. If an expression has no literal equivalent, use the ' + targetName + ' expression that means the same thing.\n' +
+    '3. Get the grammar of ' + targetName + ' right: gender agreement, verb forms and word order.\n' +
+    '4. Keep names of people and places, numbers and line breaks. Do not leave English words in the text unless ' + targetName + ' normally uses that word.\n' +
+    '5. Do not add explanations, notes or alternatives.\n' +
+    'Return only this JSON: {"source":"<source language name in English>","translation":"<the translation>"}\n<t>\n' + body + '\n</t>';
+}
+
 async function translateAnswer(env, chatId, user, lang, msg, text) {
   const S = t(lang);
   let body = String(text || '').trim();
@@ -3628,20 +3773,16 @@ async function translateAnswer(env, chatId, user, lang, msg, text) {
   const started = Date.now();
   try {
     const trMsgs = [
-      { role: 'system', content: 'You are a precise translator. You answer with one JSON object and nothing else.' },
-      {
-        role: 'user',
-        content: 'Translate the text inside <t></t> into ' + targetName + '. Keep the meaning, tone and line breaks. ' +
-          'Do not translate names of places or people unless they have a common ' + targetName + ' form. ' +
-          'Return only this JSON: {"source":"<source language name in English>","translation":"<the translation>"}\n<t>\n' + body + '\n</t>',
-      },
+      { role: 'system', content: TR_SYSTEM },
+      { role: 'user', content: trPrompt(targetName, body) },
     ];
     let out = null;
     let diag = '';
     let pathUsed = '';
+    const trace = {};
     try {
-      out = await openrouterChat(env, trMsgs, { temperature: 0.2, maxTokens: 1400 });
-      pathUsed = 'or';
+      out = await openrouterChat(env, trMsgs, { temperature: 0.2, maxTokens: 1400, route: 'translate', timeout: 15000, trace });
+      pathUsed = 'or:' + (trace.model || '?') + ':' + (trace.ms || '?') + 'ms';
     } catch (e1) {
       // Same small local model the AI bot falls back to, so a slow queue does
       // not turn into "the translation is not coming back".

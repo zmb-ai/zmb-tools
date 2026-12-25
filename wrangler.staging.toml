@@ -1,0 +1,12 @@
+name = "botnet-router-test"
+main = "worker/platform.js"
+compatibility_date = "2026-12-01"
+workers_dev = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "bots"
+database_id = "b7d014bc-5adb-4818-8c2a-984f855ba518"
+
+[ai]
+binding = "AI"
